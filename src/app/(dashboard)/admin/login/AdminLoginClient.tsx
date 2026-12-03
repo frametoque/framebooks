@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
-import { ArrowLeft, Eye, EyeOff, Loader2, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Loader2 } from "lucide-react";
 import { FcGoogle } from "react-icons/fc";
 
 export default function AdminLoginClient({
@@ -141,7 +141,7 @@ export default function AdminLoginClient({
             </span>
           </Link>
 
-          <h1 className="text-4xl sm:text-5xl font-black tracking-tight mb-3 text-[#082830] dark:text-foreground">
+          <h1 className={`text-4xl sm:text-5xl font-black tracking-tight ${pendingEmail ? "mb-8" : "mb-3"} text-[#082830] dark:text-foreground`}>
             {pendingEmail ? (
               <>
                 Verify Identity<span className="text-[#00E35B]">.</span>
@@ -152,11 +152,11 @@ export default function AdminLoginClient({
               </>
             )}
           </h1>
-          <p className="text-gray-600 dark:text-muted-foreground text-sm mb-8 leading-relaxed">
-            {pendingEmail
-              ? "Step 2 of 2: Sign in with your matching Google account to unlock the admin portal."
-              : "Sign in to FrameBooks admin portal to continue."}
-          </p>
+          {!pendingEmail && (
+            <p className="text-gray-600 dark:text-muted-foreground text-sm mb-8 leading-relaxed">
+              Sign in to FrameBooks admin portal to continue.
+            </p>
+          )}
 
           {/* Error Message */}
           {error && (
@@ -167,10 +167,7 @@ export default function AdminLoginClient({
 
           {pendingEmail ? (
             <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-white dark:bg-card border border-[#E5E7EB] dark:border-border flex items-center gap-3 shadow-xs">
-                <div className="w-10 h-10 rounded-xl bg-[#E6FDF0] dark:bg-brand-500/15 text-[#00C750] dark:text-brand-400 flex items-center justify-center shrink-0">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
+              <div className="p-4 rounded-2xl bg-white dark:bg-card border border-[#E5E7EB] dark:border-border shadow-xs">
                 <div className="min-w-0">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                     Admin Email
@@ -266,10 +263,6 @@ export default function AdminLoginClient({
               </button>
             </form>
           )}
-
-          <p className="mt-8 text-center text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-            Admin Portal &bull; 2FA Google Verification Enabled
-          </p>
         </div>
       </div>
 
