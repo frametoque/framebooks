@@ -56,7 +56,8 @@ export const SETTINGS_TAB_TITLES: Record<string, string> = {
  */
 export function isSettingsSectionAllowed(
   sectionOrTab: string | null | undefined,
-  role: string | null | undefined
+  role: string | null | undefined,
+  options?: { hasPosAddon?: boolean }
 ): boolean {
   if (!sectionOrTab) return true; // Settings hub is accessible
   if (!role) return false;
@@ -64,6 +65,11 @@ export function isSettingsSectionAllowed(
   const r = role.toLowerCase().trim();
   const raw = sectionOrTab.toLowerCase().trim();
   const tab = SETTINGS_SLUG_TO_TAB[raw] || raw;
+
+  // 3rd Party Integrations is only available when POS is activated
+  if ((tab === "integrations" || tab === "woocommerce") && options?.hasPosAddon === false) {
+    return false;
+  }
 
   // Workspace Owner has full access to all sections
   if (r === "owner") return true;

@@ -13,6 +13,11 @@ import { getInvoiceLayouts, getCustomFields } from "../../../actions/invoice-lay
 import { getTenantInfo } from "../../../actions/tenants";
 import { InvoiceLayoutAndCustomFields } from "../../components/InvoiceLayoutAndCustomFields";
 import { InvoiceLayoutRecord, CustomFieldDefinition } from "@/lib/invoice-layout/types";
+import {
+  resolveCustomFieldsForDocument,
+  seedDefaultCustomFieldValues,
+  validateRequiredCustomFields,
+} from "@/lib/invoice-layout/custom-fields";
 import CategoryPicker from "../../../components/CategoryPicker";
 import { useRole } from "../../../context/RoleContext";
 
@@ -73,6 +78,7 @@ export default function EditInvoicePage() {
   const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([]);
   const [selectedLayoutId, setSelectedLayoutId] = useState<string>("");
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, any>>({});
+  const [missingCustomFieldKeys, setMissingCustomFieldKeys] = useState<string[]>([]);
   const [tenantPlan, setTenantPlan] = useState<string>("Free");
 
   useEffect(() => {
@@ -254,6 +260,16 @@ export default function EditInvoicePage() {
     return blockMax;
   })();
 
+  const resolvedCustomFields = resolveCustomFieldsForDocument(activeLayout?.definition, customFields);
+
+  useEffect(() => {
+    if (loading || resolvedCustomFields.length === 0) return;
+    setCustomFieldValues((prev) => {
+      const { changed, values } = seedDefaultCustomFieldValues(resolvedCustomFields, prev);
+      return changed ? values : prev;
+    });
+  }, [loading, activeLayout, customFields]);
+
   const handleLineItemChange = (id: number, field: string, value: any) => {
     setLineItems(prev => prev.map(item =>
       item.id === id ? { ...item, [field]: value } : item
@@ -288,6 +304,13 @@ export default function EditInvoicePage() {
       alert(`This invoice layout allows a maximum of ${layoutMaxItems} line item${layoutMaxItems > 1 ? "s" : ""}. Please remove extra items before saving.`);
       return;
     }
+    const customValidation = validateRequiredCustomFields(resolvedCustomFields, customFieldValues);
+    if (!customValidation.valid) {
+      setMissingCustomFieldKeys(customValidation.missingKeys);
+      alert(`Please input required custom field data for this invoice: ${customValidation.missingLabels.join(", ")}`);
+      return;
+    }
+    const { values: finalCustomFieldValues } = seedDefaultCustomFieldValues(resolvedCustomFields, customFieldValues);
     setIsSubmitting(true);
     try {
       await updateInvoice(invoice_id as string, {
@@ -295,9 +318,9 @@ export default function EditInvoicePage() {
         category: selectedCategories.join(", "),
         subtotal, total, totalDue,
         layoutId: selectedLayoutId || null,
-        customFieldValues,
+        customFieldValues: finalCustomFieldValues,
       }, lineItems);
-      router.push("/user/invoices");
+      router.push("/invoices");
     } catch (e) {
       console.error(e);
       alert("Failed to update invoice: " + (e instanceof Error ? e.message : String(e)));
@@ -466,20 +489,22 @@ export default function EditInvoicePage() {
                 ))}
               </select>
             </div>
-          </div>
 
-          {/* Invoice Layout & Custom Fields */}
-          <InvoiceLayoutAndCustomFields
-            selectedLayoutId={selectedLayoutId}
-            onLayoutChange={setSelectedLayoutId}
-            customFieldValues={customFieldValues}
-            onCustomFieldChange={(key, value) =>
-              setCustomFieldValues((prev) => ({ ...prev, [key]: value }))
-            }
-            layouts={layouts}
-            customFields={customFields}
-            tenantPlan={tenantPlan}
-          />
+            <InvoiceLayoutAndCustomFields
+              embedded
+              selectedLayoutId={selectedLayoutId}
+              onLayoutChange={setSelectedLayoutId}
+              customFieldValues={customFieldValues}
+              onCustomFieldChange={(key, value) => {
+                setCustomFieldValues((prev) => ({ ...prev, [key]: value }));
+                setMissingCustomFieldKeys((prev) => prev.filter((k) => k !== key));
+              }}
+              layouts={layouts}
+              customFields={customFields}
+              tenantPlan={tenantPlan}
+              missingFieldKeys={missingCustomFieldKeys}
+            />
+          </div>
         </div>
 
         {/* Right Column: Line Items & Actions */}

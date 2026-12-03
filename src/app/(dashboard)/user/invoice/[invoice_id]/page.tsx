@@ -8,6 +8,9 @@ import { Loader2, CheckCircle2, ShieldCheck, Image as ImageIcon, FileText as Fil
 import { MdDownload, MdArrowBack, MdInsertDriveFile, MdCalendarToday, MdLocalOffer, MdWorkOutline, MdImage, MdCancel, MdAttachMoney, MdClose, MdKeyboardArrowLeft, MdKeyboardArrowRight, MdDelete, MdUpload } from "react-icons/md";
 import Link from "next/link";
 import { getInvoiceByIdAdmin, approveBankSlip, declineBankSlip, undoApprovedBankSlipPayment, recordInvoicePayment, deleteIncome, adminUploadPaymentSlip, cancelInvoiceAction, refundInvoiceAction } from "../../actions/actions";
+import { getCustomFields } from "../../actions/invoice-layouts";
+import { extractCustomFieldsFromLayout } from "@/lib/invoice-layout/custom-fields";
+import { CustomFieldDefinition } from "@/lib/invoice-layout/types";
 import { getTenantInfo } from "../../actions/tenants";
 import { getAccounts } from "../../actions/accounts";
 import { useConfirm } from '@/components/ui/ConfirmProvider';
@@ -103,6 +106,7 @@ export default function AdminInvoicePage() {
   const [convertingPdf, setConvertingPdf] = useState(false);
   const [tenantPlan, setTenantPlan] = useState<string>("Free");
   const [tenantInfo, setTenantInfo] = useState<any>(null);
+  const [workspaceCustomFields, setWorkspaceCustomFields] = useState<CustomFieldDefinition[]>([]);
 
   const convertPdfToImage = async (file: File): Promise<File> => {
     if (file.type !== "application/pdf") return file;
@@ -209,16 +213,18 @@ export default function AdminInvoicePage() {
     if (!invoice_id) return;
     const fetchInvoice = async () => {
       try {
-        const [data, tInfo, accs] = await Promise.all([
+        const [data, tInfo, accs, cFields] = await Promise.all([
           getInvoiceByIdAdmin(invoice_id as string),
           getTenantInfo(),
           getAccounts(),
+          getCustomFields().catch(() => []),
         ]);
         if (!data) throw new Error("Invoice not found");
         setInvoice(data);
         setTenantPlan(tInfo?.plan || "Free");
         setTenantInfo(tInfo);
         setAccounts(accs || []);
+        setWorkspaceCustomFields(cFields || []);
       } catch (err: any) {
         setError(err.message);
       } finally {
@@ -637,22 +643,80 @@ export default function AdminInvoicePage() {
                 )}
               </div>
 
-              {/* Custom Fields (if defined) */}
-              {invoice.custom_field_values && Object.keys(invoice.custom_field_values).length > 0 && (
-                <div className="bg-transparent border border-border rounded-2xl p-5 flex flex-col gap-2 col-span-1 sm:col-span-2 lg:col-span-4">
-                  <div className="text-gray-400 text-xs font-semibold uppercase tracking-wider">
-                    Custom Fields
+              {/* Custom Fields (from layout & stored invoice values) */}
+              {(() => {
+                const storedValues =
+                  invoice.custom_field_values && typeof invoice.custom_field_values === "object"
+                    ? (invoice.custom_field_values as Record<string, any>)
+                    : {};
+                const layoutFields = extractCustomFieldsFromLayout(activeLayoutDef, workspaceCustomFields);
+                const metaByKey = new Map<string, CustomFieldDefinition>();
+                for (const lf of layoutFields) metaByKey.set(lf.key, lf);
+                for (const wf of workspaceCustomFields) {
+                  if (wf?.key && !metaByKey.has(wf.key)) metaByKey.set(wf.key, wf);
+                }
+
+                const items: { key: string; label: string; value: string }[] = [];
+                const seenKeys = new Set<string>();
+
+                const formatFieldValue = (raw: any, fieldType?: string) => {
+                  if (raw === undefined || raw === null || String(raw).trim() === "") return null;
+                  if (typeof raw === "boolean" || fieldType === "boolean") {
+                    return raw === true || String(raw).toLowerCase() === "true" ? "Yes" : "No";
+                  }
+                  if (fieldType === "date") {
+                    const formatted = formatDate(String(raw));
+                    return formatted !== "N/A" ? formatted : String(raw);
+                  }
+                  return String(raw);
+                };
+
+                for (const lf of layoutFields) {
+                  seenKeys.add(lf.key);
+                  const raw = storedValues[lf.key] ?? lf.default_value;
+                  const formatted = formatFieldValue(raw, lf.type);
+                  items.push({
+                    key: lf.key,
+                    label: lf.label,
+                    value: formatted ?? "—",
+                  });
+                }
+
+                for (const [k, raw] of Object.entries(storedValues)) {
+                  if (seenKeys.has(k)) continue;
+                  const meta = metaByKey.get(k);
+                  const formatted = formatFieldValue(raw, meta?.type);
+                  if (formatted === null) continue;
+                  seenKeys.add(k);
+                  items.push({
+                    key: k,
+                    label: meta?.label || k.replace(/_/g, " "),
+                    value: formatted,
+                  });
+                }
+
+                if (items.length === 0) return null;
+
+                return (
+                  <div className="bg-transparent border border-border rounded-2xl p-5 flex flex-col gap-2 col-span-1 sm:col-span-2 lg:col-span-4">
+                    <div className="text-gray-400 text-xs font-semibold uppercase tracking-wider">
+                      Custom Fields
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                      {items.map((item) => (
+                        <div key={item.key} className="space-y-0.5">
+                          <span className="text-[11px] text-gray-400 capitalize">
+                            {item.label}
+                          </span>
+                          <p className="text-sm font-medium text-foreground">
+                            {item.value}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-                    {Object.entries(invoice.custom_field_values).map(([k, v]) => (
-                      <div key={k} className="space-y-0.5">
-                        <span className="text-[11px] text-gray-400 capitalize">{k.replace(/_/g, " ")}</span>
-                        <p className="text-sm font-medium text-foreground">{String(v)}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
 
           {/* Line Items & Billing Summary */}

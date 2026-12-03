@@ -10,6 +10,7 @@ import { uploadToR2 } from "@/lib/r2";
 import { InvoiceLayoutDefinition, CustomFieldDefinition, InvoiceLayoutRecord } from "@/lib/invoice-layout/types";
 import { validateLayoutDefinition } from "@/lib/invoice-layout/schema";
 import { validateCompulsoryBlocks } from "@/lib/invoice-layout/compulsory-validator";
+import { normalizeCustomFieldBlockKeys, extractCustomFieldsFromLayout } from "@/lib/invoice-layout/custom-fields";
 import { STANDARD_LAYOUT_DEFINITION } from "@/lib/invoice-layout/templates";
 
 const MAX_LAYOUTS_PER_TENANT = 10;
@@ -232,9 +233,10 @@ export async function saveInvoiceLayout(data: {
         }
       }
     }
-    processedDefinition = def;
+    processedDefinition = normalizeCustomFieldBlockKeys(def);
   } catch (migErr) {
     console.warn("Base64 to R2 asset migration warning:", migErr);
+    processedDefinition = normalizeCustomFieldBlockKeys(processedDefinition);
   }
 
   // 2. Validate input schema
@@ -300,6 +302,7 @@ export async function saveInvoiceLayout(data: {
       if (docType) {
         await syncLayoutFormatAssignments(tenantId, data.id, docType);
       }
+      await syncWorkspaceFieldsFromLayout(tenantId, processedDefinition);
       return { success: true, id: updated[0].id };
     } else {
       // Create new layout
@@ -327,6 +330,7 @@ export async function saveInvoiceLayout(data: {
       if (docType) {
         await syncLayoutFormatAssignments(tenantId, savedId, docType);
       }
+      await syncWorkspaceFieldsFromLayout(tenantId, processedDefinition);
       return { success: true, id: savedId };
     }
   } catch (err: any) {
@@ -626,6 +630,87 @@ export async function duplicateInvoiceLayout(id: string): Promise<{ success: boo
 }
 
 /**
+ * When a layout is saved, update any matching existing workspace custom field rows so type/options/label stay in sync.
+ */
+async function syncWorkspaceFieldsFromLayout(tenantId: string | number, def: InvoiceLayoutDefinition) {
+  try {
+    const layoutFields = extractCustomFieldsFromLayout(def);
+    for (const lf of layoutFields) {
+      await sql`
+        UPDATE invoice_custom_fields
+        SET
+          label = ${lf.label},
+          type = ${lf.type},
+          options = ${sql.json(lf.options || [])},
+          default_value = ${lf.default_value || null},
+          is_required = ${Boolean(lf.is_required)},
+          updated_at = NOW()
+        WHERE tenant_id = ${tenantId} AND key = ${lf.key}
+      `;
+    }
+  } catch (err) {
+    console.warn("syncWorkspaceFieldsFromLayout warning:", err);
+  }
+}
+
+/**
+ * When a workspace custom field is updated, propagate its type/label/options/default/required to matching layout blocks.
+ */
+async function syncLayoutBlocksFromWorkspaceField(
+  tenantId: string | number,
+  field: {
+    key: string;
+    label: string;
+    type: string;
+    options: string[];
+    defaultValue: string | null;
+    isRequired: boolean;
+  }
+) {
+  try {
+    const rows = await sql`
+      SELECT id, definition FROM invoice_layouts
+      WHERE tenant_id = ${tenantId} AND is_active = true
+    `;
+    for (const row of rows) {
+      let def = row.definition as any;
+      if (typeof def === "string") {
+        try { def = JSON.parse(def); } catch { continue; }
+      }
+      if (!def || !Array.isArray(def.sections)) continue;
+      let changed = false;
+      for (const sec of def.sections) {
+        for (const col of sec?.columns || []) {
+          for (const blk of col?.blocks || []) {
+            if (blk?.type === "custom_field" && blk?.props?.fieldKey === field.key) {
+              blk.props = {
+                ...(blk.props || {}),
+                label: field.label,
+                fieldType: field.type,
+                fieldTypeExplicit: true,
+                options: field.options,
+                defaultValue: field.defaultValue ?? "",
+                isRequired: field.isRequired,
+              };
+              changed = true;
+            }
+          }
+        }
+      }
+      if (changed) {
+        await sql`
+          UPDATE invoice_layouts
+          SET definition = ${sql.json(def)}, updated_at = NOW()
+          WHERE id = ${row.id} AND tenant_id = ${tenantId}
+        `;
+      }
+    }
+  } catch (err) {
+    console.warn("syncLayoutBlocksFromWorkspaceField warning:", err);
+  }
+}
+
+/**
  * Fetch workspace custom fields for invoices.
  */
 export async function getCustomFields(): Promise<CustomFieldDefinition[]> {
@@ -656,31 +741,63 @@ export async function saveCustomField(field: {
   options?: string[];
   defaultValue?: string;
   isRequired?: boolean;
-}): Promise<{ success: boolean; error?: string }> {
+}): Promise<{ success: boolean; field?: CustomFieldDefinition; error?: string }> {
   const { error: rbacError, context } = await requirePermission('invoices', 'customize');
   if (rbacError || !context) return { success: false, error: rbacError || "Unauthorized" };
 
   const tenantId = context.tenantId;
 
-  const key = field.key.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
+  const key = field.key
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .replace(/^_+|_+$/g, "");
   const label = field.label.trim();
   if (!key || !label) return { success: false, error: "Field key and label are required." };
 
+  const normalizedOptions = Array.isArray(field.options)
+    ? field.options.map((o) => String(o).trim()).filter(Boolean)
+    : [];
+
   try {
-    if (field.id) {
-      await sql`
+    let targetId = field.id;
+    if (!targetId) {
+      const existing = await sql`
+        SELECT id FROM invoice_custom_fields
+        WHERE tenant_id = ${tenantId} AND key = ${key}
+        LIMIT 1
+      `;
+      if (existing.length > 0) {
+        targetId = existing[0].id;
+      }
+    }
+
+    if (targetId) {
+      const updated = await sql`
         UPDATE invoice_custom_fields
         SET 
+          key = ${key},
           label = ${label},
           type = ${field.type || 'text'},
-          options = ${sql.json(field.options || [])},
+          options = ${sql.json(normalizedOptions)},
           default_value = ${field.defaultValue || null},
           is_required = ${Boolean(field.isRequired)},
+          is_active = true,
           updated_at = NOW()
-        WHERE id = ${field.id} AND tenant_id = ${tenantId}
+        WHERE id = ${targetId} AND tenant_id = ${tenantId}
+        RETURNING *
       `;
+      await syncLayoutBlocksFromWorkspaceField(tenantId, {
+        key,
+        label,
+        type: field.type || 'text',
+        options: normalizedOptions,
+        defaultValue: field.defaultValue || null,
+        isRequired: Boolean(field.isRequired),
+      });
+      return { success: true, field: updated[0] as unknown as CustomFieldDefinition };
     } else {
-      await sql`
+      const inserted = await sql`
         INSERT INTO invoice_custom_fields (
           tenant_id,
           key,
@@ -694,13 +811,22 @@ export async function saveCustomField(field: {
           ${key},
           ${label},
           ${field.type || 'text'},
-          ${sql.json(field.options || [])},
+          ${sql.json(normalizedOptions)},
           ${field.defaultValue || null},
           ${Boolean(field.isRequired)}
         )
+        RETURNING *
       `;
+      await syncLayoutBlocksFromWorkspaceField(tenantId, {
+        key,
+        label,
+        type: field.type || 'text',
+        options: normalizedOptions,
+        defaultValue: field.defaultValue || null,
+        isRequired: Boolean(field.isRequired),
+      });
+      return { success: true, field: inserted[0] as unknown as CustomFieldDefinition };
     }
-    return { success: true };
   } catch (err: any) {
     console.error("Save custom field failed:", err);
     return { success: false, error: err.message || "Failed to save custom field." };

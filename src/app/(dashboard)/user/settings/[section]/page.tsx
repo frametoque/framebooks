@@ -5,6 +5,7 @@ import { getActivePlans } from "@/lib/plans-db";
 import { redirect } from "next/navigation";
 import { getUserContext } from "../../actions/rbac";
 import { isSettingsSectionAllowed, SETTINGS_SLUG_TO_TAB } from "../settings-permissions";
+import { getPosAddonStatus } from "@/lib/pos/entitlement";
 
 export const dynamic = "force-dynamic";
 
@@ -57,8 +58,9 @@ export default async function SettingsSectionPage({
     redirect("/settings");
   }
 
-  const { role } = await getUserContext();
-  if (!role || !isSettingsSectionAllowed(section, role)) {
+  const { role, tenantId } = await getUserContext();
+  const posStatus = tab === "integrations" ? await getPosAddonStatus(tenantId) : null;
+  if (!role || !isSettingsSectionAllowed(section, role, posStatus ? { hasPosAddon: posStatus.hasAddon } : undefined)) {
     redirect("/settings");
   }
 

@@ -696,11 +696,7 @@ export default function DashboardPage() {
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-xs text-emerald-700 dark:text-brand-400 shrink-0">#{invoice.id}</span>
-                          <span className="text-gray-300 dark:text-gray-600 shrink-0">•</span>
-                          <p className="font-semibold text-sm text-foreground truncate">{invoice.service || 'Invoice'}</p>
-                        </div>
+                        <p className="font-semibold text-sm text-foreground truncate">{invoice.service || 'Invoice'}</p>
                         <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">{invoice.client || 'Unknown'}</p>
                       </div>
                     </div>

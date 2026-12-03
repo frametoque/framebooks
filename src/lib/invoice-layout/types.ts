@@ -123,19 +123,26 @@ export interface InvoiceLayoutDefinition {
   lineItemsLimit?: number | null;
 }
 
+export type CustomFieldType = 'text' | 'number' | 'date' | 'dropdown' | 'boolean';
+
 export interface CustomFieldDefinition {
   id: string;
   tenant_id?: number;
   key: string;
   label: string;
-  type: 'text' | 'number' | 'date' | 'dropdown' | 'boolean';
+  type: CustomFieldType;
   options?: string[];
   default_value?: string | null;
+  placeholder?: string | null;
   is_required: boolean;
   sort_order: number;
   is_active: boolean;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface ResolvedCustomField extends CustomFieldDefinition {
+  fromLayout?: boolean;
 }
 
 export type LayoutDocumentType = 'invoice' | 'quotation' | 'receipt' | 'all' | 'both' | 'off';

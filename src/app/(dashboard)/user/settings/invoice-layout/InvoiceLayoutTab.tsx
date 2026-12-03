@@ -4,12 +4,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Plus, Check, Star, Trash2, Edit3, Eye, Settings2, AlertCircle, Copy, X, Lock } from "lucide-react";
-import { InvoiceLayoutRecord, LayoutDocumentType } from "@/lib/invoice-layout/types";
-import { getInvoiceLayouts, setLayoutFormat, deleteInvoiceLayout, duplicateInvoiceLayout, canCustomizeInvoices } from "../../actions/invoice-layouts";
+import { InvoiceLayoutRecord, LayoutDocumentType, CustomFieldDefinition, CustomFieldType } from "@/lib/invoice-layout/types";
+import { getInvoiceLayouts, setLayoutFormat, deleteInvoiceLayout, duplicateInvoiceLayout, canCustomizeInvoices, getCustomFields, saveCustomField, deleteCustomField } from "../../actions/invoice-layouts";
 import { STARTER_TEMPLATES, STANDARD_LAYOUT_DEFINITION } from "@/lib/invoice-layout/templates";
 import { InvoiceRenderer } from "@/lib/invoice-layout/renderer";
 import { SAMPLE_INVOICE_DATA, SAMPLE_TENANT_INFO } from "@/lib/invoice-layout/sample-data";
 import { Loader } from "@/components/ui/Loader";
+import { slugifyCustomFieldKey } from "@/lib/invoice-layout/custom-fields";
 
 function getLayoutDef(def: any) {
   if (!def) return STANDARD_LAYOUT_DEFINITION;
@@ -26,12 +27,24 @@ function getLayoutDef(def: any) {
 export default function InvoiceLayoutTab({ canManage: initialCanManage = true, isProPlus = false }: { canManage?: boolean; isProPlus?: boolean }) {
   const [canManage, setCanManage] = useState(initialCanManage);
   const [layouts, setLayouts] = useState<InvoiceLayoutRecord[]>([]);
+  const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([]);
   const [loading, setLoading] = useState(true);
   const [previewLayout, setPreviewLayout] = useState<any | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [updatingFormatId, setUpdatingFormatId] = useState<string | null>(null);
+
+  // Reusable Custom Field Form State
+  const [showFieldForm, setShowFieldForm] = useState(false);
+  const [editingFieldId, setEditingFieldId] = useState<string | undefined>(undefined);
+  const [fieldLabel, setFieldLabel] = useState("");
+  const [fieldKey, setFieldKey] = useState("");
+  const [fieldType, setFieldType] = useState<CustomFieldType>("text");
+  const [fieldOptionsText, setFieldOptionsText] = useState("");
+  const [fieldDefaultValue, setFieldDefaultValue] = useState("");
+  const [fieldRequired, setFieldRequired] = useState(false);
+  const [savingField, setSavingField] = useState(false);
 
   const handleUpgradePrompt = (featureName = "custom invoice layouts") => {
     if (typeof window !== "undefined") {
@@ -47,12 +60,14 @@ export default function InvoiceLayoutTab({ canManage: initialCanManage = true, i
     setLoading(true);
     setActionError(null);
     try {
-      const [lData, hasPerm] = await Promise.all([
+      const [lData, hasPerm, cfData] = await Promise.all([
         getInvoiceLayouts(),
         canCustomizeInvoices(),
+        getCustomFields(),
       ]);
       setLayouts(lData || []);
       setCanManage(hasPerm);
+      setCustomFields(cfData || []);
     } catch (err: any) {
       setActionError(err.message || "Failed to load layouts.");
     } finally {
@@ -130,6 +145,99 @@ export default function InvoiceLayoutTab({ canManage: initialCanManage = true, i
       setActionError(err.message || "An error occurred.");
     } finally {
       setDuplicatingId(null);
+    }
+  };
+
+  const resetFieldForm = () => {
+    setEditingFieldId(undefined);
+    setFieldLabel("");
+    setFieldKey("");
+    setFieldType("text");
+    setFieldOptionsText("");
+    setFieldDefaultValue("");
+    setFieldRequired(false);
+    setShowFieldForm(false);
+  };
+
+  const openEditField = (f: CustomFieldDefinition) => {
+    setEditingFieldId(f.id);
+    setFieldLabel(f.label);
+    setFieldKey(f.key);
+    setFieldType(f.type || "text");
+    setFieldOptionsText(Array.isArray(f.options) ? f.options.join(", ") : "");
+    setFieldDefaultValue(f.default_value || "");
+    setFieldRequired(Boolean(f.is_required));
+    setShowFieldForm(true);
+  };
+
+  const handleSaveCustomField = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManage) return;
+    if (!isProPlus) {
+      handleUpgradePrompt("custom fields");
+      return;
+    }
+    const cleanLabel = fieldLabel.trim();
+    const cleanKey = (fieldKey.trim() || slugifyCustomFieldKey(cleanLabel));
+    if (!cleanLabel || !cleanKey) {
+      setActionError("Please enter a label for the custom field.");
+      return;
+    }
+    setSavingField(true);
+    setActionError(null);
+    try {
+      const options =
+        fieldType === "dropdown"
+          ? fieldOptionsText
+              .split(/[\n,]+/)
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : [];
+      const res = await saveCustomField({
+        id: editingFieldId,
+        key: cleanKey,
+        label: cleanLabel,
+        type: fieldType,
+        options,
+        defaultValue: fieldDefaultValue.trim() || undefined,
+        isRequired: fieldRequired,
+      });
+      if (res.success) {
+        setActionSuccess(editingFieldId ? "Custom field updated." : "Custom field created.");
+        setTimeout(() => setActionSuccess(null), 3000);
+        resetFieldForm();
+        const cfData = await getCustomFields();
+        setCustomFields(cfData || []);
+      } else {
+        setActionError(res.error || "Failed to save custom field.");
+      }
+    } catch (err: any) {
+      setActionError(err.message || "Failed to save custom field.");
+    } finally {
+      setSavingField(false);
+    }
+  };
+
+  const handleDeleteCustomField = async (id: string) => {
+    if (!canManage) return;
+    if (!isProPlus) {
+      handleUpgradePrompt("custom fields");
+      return;
+    }
+    if (!confirm("Delete this custom field? Existing invoices keep their stored values.")) return;
+    setActionError(null);
+    try {
+      const res = await deleteCustomField(id);
+      if (res.success) {
+        setActionSuccess("Custom field deleted.");
+        setTimeout(() => setActionSuccess(null), 3000);
+        const cfData = await getCustomFields();
+        setCustomFields(cfData || []);
+      } else {
+        setActionError(res.error || "Failed to delete custom field.");
+      }
+    } catch (err: any) {
+      setActionError(err.message || "Failed to delete custom field.");
     }
   };
 
@@ -542,6 +650,194 @@ export default function InvoiceLayoutTab({ canManage: initialCanManage = true, i
                 </div>
               );
             })}
+          </div>
+
+          {/* Reusable Custom Fields Section */}
+          <div className="bg-card border border-border rounded-2xl p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h3 className="text-base font-bold text-foreground">
+                Custom Invoice Fields
+              </h3>
+              {canManage && (
+                !isProPlus ? (
+                  <button
+                    type="button"
+                    onClick={() => handleUpgradePrompt("custom fields")}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-brand-500/10 hover:bg-brand-500/20 text-brand-500 border border-brand-500/25 rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Add Field (Pro Plus)</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (showFieldForm) {
+                        resetFieldForm();
+                      } else {
+                        resetFieldForm();
+                        setShowFieldForm(true);
+                      }
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-brand-500 hover:bg-brand-400 text-brand-950 rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{showFieldForm ? "Close Form" : "Add Custom Field"}</span>
+                  </button>
+                )
+              )}
+            </div>
+
+            {showFieldForm && isProPlus && canManage && (
+              <form onSubmit={handleSaveCustomField} className="p-4 rounded-xl border border-border bg-muted/20 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-foreground block mb-1">Field Label *</label>
+                    <input
+                      type="text"
+                      value={fieldLabel}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const prevAuto = slugifyCustomFieldKey(fieldLabel);
+                        setFieldLabel(val);
+                        if (!editingFieldId && (!fieldKey || fieldKey === prevAuto)) {
+                          setFieldKey(slugifyCustomFieldKey(val));
+                        }
+                      }}
+                      placeholder="e.g. Purchase Order #"
+                      className="w-full bg-card border border-border rounded-xl px-3 py-2 text-xs text-foreground focus:border-brand-500 outline-none"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-foreground block mb-1">Field Key</label>
+                    <input
+                      type="text"
+                      value={fieldKey}
+                      onChange={(e) => setFieldKey(e.target.value)}
+                      disabled={Boolean(editingFieldId)}
+                      placeholder="e.g. po_number"
+                      className="w-full bg-card border border-border rounded-xl px-3 py-2 text-xs text-foreground font-mono focus:border-brand-500 outline-none disabled:opacity-60"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-foreground block mb-1">Data Type</label>
+                    <select
+                      value={fieldType}
+                      onChange={(e) => setFieldType(e.target.value as CustomFieldType)}
+                      className="w-full bg-card border border-border rounded-xl px-3 py-2 text-xs text-foreground focus:border-brand-500 outline-none"
+                    >
+                      <option value="text">Text</option>
+                      <option value="number">Number</option>
+                      <option value="date">Date</option>
+                      <option value="dropdown">Dropdown</option>
+                      <option value="boolean">Checkbox (Yes / No)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {fieldType === "dropdown" && (
+                  <div>
+                    <label className="text-xs font-semibold text-foreground block mb-1">Dropdown Options (comma-separated)</label>
+                    <input
+                      type="text"
+                      value={fieldOptionsText}
+                      onChange={(e) => setFieldOptionsText(e.target.value)}
+                      placeholder="e.g. Net 15, Net 30, Immediate"
+                      className="w-full bg-card border border-border rounded-xl px-3 py-2 text-xs text-foreground focus:border-brand-500 outline-none"
+                    />
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                  <div>
+                    <label className="text-xs font-semibold text-foreground block mb-1">Default Value (Optional)</label>
+                    <input
+                      type={fieldType === "number" ? "number" : fieldType === "date" ? "date" : "text"}
+                      value={fieldDefaultValue}
+                      onChange={(e) => setFieldDefaultValue(e.target.value)}
+                      placeholder={fieldType === "boolean" ? "true or false" : "Optional default value"}
+                      className="w-full bg-card border border-border rounded-xl px-3 py-2 text-xs text-foreground focus:border-brand-500 outline-none"
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 cursor-pointer text-xs pt-4">
+                    <input
+                      type="checkbox"
+                      checked={fieldRequired}
+                      onChange={(e) => setFieldRequired(e.target.checked)}
+                      className="rounded border-border text-brand-500"
+                    />
+                    <span className="font-medium text-foreground">Required when creating an invoice</span>
+                  </label>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={resetFieldForm}
+                    className="px-3 py-1.5 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingField}
+                    className="px-4 py-1.5 rounded-xl bg-brand-500 hover:bg-brand-400 text-brand-950 text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {savingField ? "Saving..." : editingFieldId ? "Update Field" : "Save Field"}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {customFields.length === 0 ? (
+              <div className="text-xs text-muted-foreground py-3 border border-dashed border-border rounded-xl px-4">
+                No saved workspace custom fields yet. You can create reusable fields here or add Custom Input Fields directly inside any layout in the Builder.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {customFields.map((cf) => (
+                  <div
+                    key={cf.id}
+                    className="p-3 rounded-xl border border-border bg-muted/10 flex items-start justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-sm font-semibold text-foreground truncate">{cf.label}</span>
+                        {cf.is_required && (
+                          <span className="text-[10px] font-bold text-red-400 bg-red-500/10 px-1.5 py-0.5 rounded">
+                            Required
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground font-mono mt-0.5">
+                        {cf.key} · <span className="uppercase">{cf.type}</span>
+                      </div>
+                    </div>
+                    {canManage && isProPlus && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditField(cf)}
+                          className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                          title="Edit field"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCustomField(cf.id)}
+                          className="p-1.5 rounded-lg text-red-500 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                          title="Delete field"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

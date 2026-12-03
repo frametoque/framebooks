@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useTheme } from "next-themes";
 import {
@@ -46,6 +45,7 @@ import {
   resolvePaletteId
 } from "@/lib/theme/accent";
 import { updateTenantAccent } from "../actions/tenants";
+import { invalidateClientTenantInfo } from "@/lib/tenant/clientTenantInfo";
 
 interface AppearanceTabProps {
   initialAccent?: string | null;
@@ -55,7 +55,6 @@ interface AppearanceTabProps {
 }
 
 export default function AppearanceTab({ initialAccent, canManage = true, isProPlus = false, onAccentSaved }: AppearanceTabProps) {
-  const router = useRouter();
   const savedHexRef = useRef<string>(initialAccent || DEFAULT_ACCENT_HEX);
 
   const [selectedHex, setSelectedHex] = useState<string>(initialAccent || DEFAULT_ACCENT_HEX);
@@ -300,13 +299,13 @@ export default function AppearanceTab({ initialAccent, canManage = true, isProPl
       } catch {}
 
       window.dispatchEvent(new CustomEvent("accent:change", { detail: finalColor }));
-      onAccentSaved?.(payload);
 
       // 2. Persist to server
       const res = await updateTenantAccent(payload);
       if (res.success) {
         savedHexRef.current = finalColor;
-        router.refresh();
+        invalidateClientTenantInfo();
+        onAccentSaved?.(payload);
         setToastMsg({ type: "success", text: "Workspace appearance saved successfully." });
         setTimeout(() => setToastMsg(null), 4000);
       } else {
@@ -315,7 +314,8 @@ export default function AppearanceTab({ initialAccent, canManage = true, isProPl
         const prevCss = generateTenantThemeCss(prevSaved);
         if (clientTag) clientTag.innerHTML = prevCss;
         if (ssrTag) ssrTag.innerHTML = prevCss;
-        document.documentElement.style.setProperty("--accent", prevSaved);
+        if (previewTag) previewTag.innerHTML = prevCss;
+        document.documentElement.style.setProperty("--accent", resolveHeroAccentHex(prevSaved));
         try {
           localStorage.setItem("framebooks_accent_color", prevSaved);
           document.cookie = `fb_accent_color=${encodeURIComponent(prevSaved)}; path=/; max-age=31536000; SameSite=Lax`;

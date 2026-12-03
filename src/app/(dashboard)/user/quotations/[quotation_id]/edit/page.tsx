@@ -12,6 +12,11 @@ import { getInvoiceLayouts, getCustomFields } from "../../../actions/invoice-lay
 import { getTenantInfo } from "../../../actions/tenants";
 import { InvoiceLayoutAndCustomFields } from "../../../invoices/components/InvoiceLayoutAndCustomFields";
 import { InvoiceLayoutRecord, CustomFieldDefinition } from "@/lib/invoice-layout/types";
+import {
+  resolveCustomFieldsForDocument,
+  seedDefaultCustomFieldValues,
+  validateRequiredCustomFields,
+} from "@/lib/invoice-layout/custom-fields";
 import CategoryPicker from "../../../components/CategoryPicker";
 import { useRole } from "../../../context/RoleContext";
 
@@ -56,6 +61,7 @@ export default function EditQuotationPage() {
   const [selectedLayoutId, setSelectedLayoutId] = useState<string>("");
   const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([]);
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, any>>({});
+  const [missingCustomFieldKeys, setMissingCustomFieldKeys] = useState<string[]>([]);
   const [tenantPlan, setTenantPlan] = useState<string>("Free");
 
   const [formData, setFormData] = useState({
@@ -105,6 +111,7 @@ export default function EditQuotationPage() {
         const plan = tInfo?.plan || "Free";
         setTenantPlan(plan);
         setSelectedLayoutId(data.layout_id ? String(data.layout_id) : "");
+        setCustomFieldValues(data.custom_field_values || {});
         setQuotationStatus(data.status || "draft");
 
         setFormData({
@@ -186,6 +193,16 @@ export default function EditQuotationPage() {
     return blockMax;
   })();
 
+  const resolvedCustomFields = resolveCustomFieldsForDocument(activeLayout?.definition, customFields);
+
+  useEffect(() => {
+    if (loading || resolvedCustomFields.length === 0) return;
+    setCustomFieldValues((prev) => {
+      const { changed, values } = seedDefaultCustomFieldValues(resolvedCustomFields, prev);
+      return changed ? values : prev;
+    });
+  }, [loading, activeLayout, customFields]);
+
   const handleLineItemChange = (id: number, field: string, value: any) => {
     setLineItems(prev => prev.map(item => 
       item.id === id ? { ...item, [field]: value } : item
@@ -240,6 +257,14 @@ export default function EditQuotationPage() {
       alert("Please add at least one line item with description.");
       return;
     }
+
+    const customValidation = validateRequiredCustomFields(resolvedCustomFields, customFieldValues);
+    if (!customValidation.valid) {
+      setMissingCustomFieldKeys(customValidation.missingKeys);
+      alert(`Please input required custom field data for this quotation: ${customValidation.missingLabels.join(", ")}`);
+      return;
+    }
+    const { values: finalCustomFieldValues } = seedDefaultCustomFieldValues(resolvedCustomFields, customFieldValues);
     
     setIsSubmitting(true);
     try {
@@ -260,10 +285,10 @@ export default function EditQuotationPage() {
         notes: formData.notes || null,
         legalName: formData.legalName || null,
         layoutId: selectedLayoutId || null,
+        customFieldValues: finalCustomFieldValues,
       }, lineItems);
       
-      router.push("/user/quotations");
-      router.refresh();
+      router.push("/quotations");
     } catch (e) {
       console.error(e);
       alert("Failed to update quotation");
@@ -413,6 +438,22 @@ export default function EditQuotationPage() {
                 ))}
               </select>
             </div>
+
+            <InvoiceLayoutAndCustomFields
+              embedded
+              documentType="quotation"
+              selectedLayoutId={selectedLayoutId}
+              onLayoutChange={setSelectedLayoutId}
+              customFieldValues={customFieldValues}
+              onCustomFieldChange={(key, value) => {
+                setCustomFieldValues((prev) => ({ ...prev, [key]: value }));
+                setMissingCustomFieldKeys((prev) => prev.filter((k) => k !== key));
+              }}
+              layouts={layouts}
+              customFields={customFields}
+              tenantPlan={tenantPlan}
+              missingFieldKeys={missingCustomFieldKeys}
+            />
           </div>
 
           {/* Notes */}
@@ -422,20 +463,6 @@ export default function EditQuotationPage() {
               className="w-full bg-transparent border border-border rounded-xl px-4 py-2.5 outline-none focus:border-brand-500 transition-colors resize-none disabled:opacity-50"
               rows={3} placeholder="Terms, conditions, or special notes..." disabled={isConfirmed} />
           </div>
-
-          {/* Quotation Layout & Custom Fields */}
-          <InvoiceLayoutAndCustomFields
-            documentType="quotation"
-            selectedLayoutId={selectedLayoutId}
-            onLayoutChange={setSelectedLayoutId}
-            customFieldValues={customFieldValues}
-            onCustomFieldChange={(key, value) =>
-              setCustomFieldValues((prev) => ({ ...prev, [key]: value }))
-            }
-            layouts={layouts}
-            customFields={customFields}
-            tenantPlan={tenantPlan}
-          />
         </div>
 
         {/* Right Column */}

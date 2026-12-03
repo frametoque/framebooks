@@ -14,13 +14,14 @@ import {
 } from "lucide-react";
 import {
   InvoiceLayoutDefinition, LayoutBlock, BlockType, SectionRow, SectionColumn, BlockStyle,
-  CustomFieldDefinition, LayoutDocumentType
+  CustomFieldDefinition, CustomFieldType, LayoutDocumentType
 } from "@/lib/invoice-layout/types";
 import { STANDARD_LAYOUT_DEFINITION, MODERN_MINIMAL_DEFINITION } from "@/lib/invoice-layout/templates";
 import { SAMPLE_INVOICE_DATA, SAMPLE_TENANT_INFO } from "@/lib/invoice-layout/sample-data";
 import { InvoiceRenderer } from "@/lib/invoice-layout/renderer";
-import { saveInvoiceLayout, getCustomFields, uploadInvoiceLayoutAsset } from "../../../../actions/invoice-layouts";
+import { saveInvoiceLayout, getCustomFields, saveCustomField, uploadInvoiceLayoutAsset } from "../../../../actions/invoice-layouts";
 import { validateCompulsoryBlocks } from "@/lib/invoice-layout/compulsory-validator";
+import { normalizeCustomFieldBlockKeys, slugifyCustomFieldKey } from "@/lib/invoice-layout/custom-fields";
 
 interface BuilderClientProps {
   initialLayout?: any;
@@ -78,9 +79,9 @@ const PALETTE_BLOCKS: {
     { type: "terms", name: "Terms & Conditions", icon: FileCheck, category: "Payment" },
 
     // 7. Custom user blocks
-    { type: "text_block", name: "Custom Text Block", icon: Type, category: "Custom" },
+    { type: "text_block", name: "Static Text Block", icon: Type, category: "Custom" },
     { type: "image_block", name: "Custom Image / Stamp", icon: ImageIcon, category: "Custom" },
-    { type: "custom_field", name: "Custom Field", icon: SlidersHorizontal, category: "Custom" },
+    { type: "custom_field", name: "Custom Input Field", icon: SlidersHorizontal, category: "Custom" },
     { type: "signature", name: "Signature Line", icon: PenTool, category: "Custom" },
 
     // 8. Extra Layout Helpers
@@ -127,6 +128,8 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
   }, [historyIndex]);
 
   const [saving, setSaving] = useState(false);
+  const [savingReusableField, setSavingReusableField] = useState(false);
+  const [customOptionsDraft, setCustomOptionsDraft] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -143,6 +146,7 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
   // Update definition with undo/redo history tracking
   const updateDefinitionWithHistory = useCallback((newDef: InvoiceLayoutDefinition) => {
     const cloned = JSON.parse(JSON.stringify(newDef));
+    definitionRef.current = cloned;
     setDefinition(cloned);
 
     const currIdx = historyIndexRef.current;
@@ -444,6 +448,23 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
   const handleSelectBlock = (id: string) => {
     setSelectedBlockId(id);
     setActiveInspectorTab("block");
+    let foundBlock: LayoutBlock | null = null;
+    for (const sec of definition.sections) {
+      for (const col of sec.columns) {
+        const hit = col.blocks.find((b) => b.id === id);
+        if (hit) {
+          foundBlock = hit;
+          break;
+        }
+      }
+      if (foundBlock) break;
+    }
+    if (foundBlock?.type === "custom_field") {
+      const opts = Array.isArray(foundBlock.props?.options) ? foundBlock.props.options : [];
+      setCustomOptionsDraft(opts.join(", "));
+    } else {
+      setCustomOptionsDraft("");
+    }
   };
 
   const getDefaultBlockWidth = (type: BlockType) => {
@@ -575,6 +596,17 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
         return { headerLabel: "Total", showHeader: false, rowHeightMm: 8, maxItems: null };
       case "image_block":
         return { maxHeight: 80, maxWidth: 180 };
+      case "custom_field":
+        return {
+          fieldKey: "",
+          label: "Custom Field",
+          fieldType: "text",
+          options: [],
+          defaultValue: "",
+          placeholder: "",
+          isRequired: false,
+          showLabel: true,
+        };
       default:
         return {};
     }
@@ -734,6 +766,9 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
       if (parsed.itemIndex !== undefined) {
         customProps.itemIndex = parsed.itemIndex;
       }
+      if (parsed.customProps && typeof parsed.customProps === "object") {
+        customProps = { ...customProps, ...parsed.customProps };
+      }
     } catch {
       blockType = rawData as BlockType;
     }
@@ -822,6 +857,34 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
         ? "right"
         : "left";
 
+    const initialProps = {
+      ...getInitialBlockProps(type),
+      ...(customProps || {}),
+    };
+
+    if (type === "custom_field" && !initialProps.fieldKey) {
+      const existingCustomKeys = new Set<string>();
+      for (const sec of definition.sections) {
+        for (const col of sec.columns) {
+          for (const b of col.blocks) {
+            if (b.type === "custom_field" && b.props?.fieldKey) {
+              existingCustomKeys.add(String(b.props.fieldKey));
+            }
+          }
+        }
+      }
+      let idx = existingCustomKeys.size + 1;
+      let candidateKey = idx === 1 ? "custom_field" : `custom_field_${idx}`;
+      while (existingCustomKeys.has(candidateKey)) {
+        idx++;
+        candidateKey = `custom_field_${idx}`;
+      }
+      initialProps.fieldKey = candidateKey;
+      if (!customProps?.label) {
+        initialProps.label = idx === 1 ? "Custom Field" : `Custom Field ${idx}`;
+      }
+    }
+
     const newBlock: LayoutBlock = {
       id: `b_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       type,
@@ -829,10 +892,7 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
       y: initialY,
       width: isFreeform ? defaultW : undefined,
       height: isSingleItem ? 8 : undefined,
-      props: {
-        ...getInitialBlockProps(type),
-        ...(customProps || {}),
-      },
+      props: initialProps,
       styles: {
         align: defaultAlign,
         ...(customStyles || {}),
@@ -858,6 +918,12 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
     updateDefinitionWithHistory({ ...definition, sections: newSections });
     setSelectedBlockId(newBlock.id);
     setActiveInspectorTab("block");
+    if (type === "custom_field") {
+      const opts = Array.isArray(newBlock.props?.options) ? newBlock.props.options : [];
+      setCustomOptionsDraft(opts.join(", "));
+    } else {
+      setCustomOptionsDraft("");
+    }
   };
 
   const splitColumnIntoLines = (colBlock: LayoutBlock) => {
@@ -994,7 +1060,8 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
     const curId = selectedBlockIdRef.current || selectedBlockId;
     if (!curId) return;
 
-    const nextSections = definition.sections.map((sec) => ({
+    const currentDef = definitionRef.current || definition;
+    const nextSections = currentDef.sections.map((sec) => ({
       ...sec,
       columns: sec.columns.map((col) => ({
         ...col,
@@ -1006,7 +1073,7 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
       })),
     }));
 
-    updateDefinitionWithHistory({ ...definition, sections: nextSections });
+    updateDefinitionWithHistory({ ...currentDef, sections: nextSections });
   };
 
   // Helper to update styles of currently selected block
@@ -1114,11 +1181,12 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
     setSuccessMsg(null);
 
     try {
+      const normalizedDefinition = normalizeCustomFieldBlockKeys(definitionRef.current || definition);
       const res = await saveInvoiceLayout({
         id: isNew ? undefined : layoutId,
         name: layoutName,
-        pageSize: definition.pageSize,
-        definition,
+        pageSize: normalizedDefinition.pageSize,
+        definition: normalizedDefinition,
         isDefault,
         documentType,
       });
@@ -1400,17 +1468,90 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
                         }}
                         onClick={() => handleAddBlock(pb.type)}
                         className="w-full flex items-center justify-between p-2 rounded-xl border border-border/70 bg-card/35 hover:bg-card/70 hover:border-brand-500/50 text-left transition-all text-xs font-medium text-foreground cursor-grab active:cursor-grabbing group shadow-2xs"
-                        title="Drag and drop onto canvas or click to add"
+                        title={
+                          pb.type === "custom_field"
+                            ? "Dynamic input field — prompts for data on invoice create page"
+                            : pb.type === "text_block"
+                            ? "Static text printed on every invoice"
+                            : "Drag and drop onto canvas or click to add"
+                        }
                       >
                         <div className="flex items-center gap-2 truncate">
                           <IconComponent className="w-3.5 h-3.5 text-muted-foreground group-hover:text-foreground shrink-0" />
-                          <span className="truncate">{pb.name}</span>
+                          <div className="truncate">
+                            <span className="truncate block">{pb.name}</span>
+                            {pb.type === "custom_field" && (
+                              <span className="text-[10px] text-brand-500 font-normal block">
+                                Input on invoice create
+                              </span>
+                            )}
+                            {pb.type === "text_block" && (
+                              <span className="text-[10px] text-muted-foreground font-normal block">
+                                Fixed static text
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <Move className="w-3.5 h-3.5 text-muted-foreground/60 group-hover:text-brand-500 transition-colors shrink-0" />
                       </button>
                     );
                   })}
                 </div>
+
+                {cat.category === "Custom" && availableCustomFields.length > 0 && (
+                  <div className="mt-2.5 pt-2 border-t border-border/40 space-y-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
+                      Saved Custom Fields
+                    </span>
+                    <div className="space-y-1">
+                      {availableCustomFields.map((cf) => (
+                        <button
+                          key={cf.id || cf.key}
+                          type="button"
+                          draggable={true}
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData(
+                              "text/plain",
+                              JSON.stringify({
+                                type: "custom_field",
+                                customProps: {
+                                  fieldKey: cf.key,
+                                  label: cf.label,
+                                  fieldType: cf.type,
+                                  fieldTypeExplicit: true,
+                                  options: cf.options || [],
+                                  defaultValue: cf.default_value || "",
+                                  isRequired: Boolean(cf.is_required),
+                                  showLabel: true,
+                                },
+                              })
+                            );
+                            e.dataTransfer.effectAllowed = "copy";
+                          }}
+                              onClick={() =>
+                                handleAddBlock("custom_field", undefined, {
+                                  fieldKey: cf.key,
+                                  label: cf.label,
+                                  fieldType: cf.type,
+                                  fieldTypeExplicit: true,
+                                  options: cf.options || [],
+                                  defaultValue: cf.default_value || "",
+                                  isRequired: Boolean(cf.is_required),
+                                  showLabel: true,
+                                })
+                              }
+                          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border border-brand-500/20 bg-brand-500/5 hover:bg-brand-500/15 text-left text-[11px] font-medium text-foreground cursor-grab active:cursor-grabbing transition-colors"
+                          title={`Add "${cf.label}" (${cf.type}) input field`}
+                        >
+                          <span className="truncate">{cf.label}</span>
+                          <span className="text-[9px] uppercase font-mono text-brand-500 shrink-0 ml-1">
+                            {cf.type}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
               </div>
             );
@@ -3223,51 +3364,249 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
                     )}
 
                     {/* 10. Custom Field */}
-                    {(selectedBlock as LayoutBlock).type === "custom_field" && (
-                      <div className="space-y-3">
-                        <div>
-                          <label className="font-semibold text-foreground block mb-1">Bind to Field</label>
-                          {availableCustomFields.length > 0 ? (
-                            <select
-                              value={(selectedBlock as LayoutBlock).props?.fieldKey || ""}
-                              onChange={(e) => {
-                                const selected = availableCustomFields.find((f) => f.key === e.target.value);
-                                updateBlockProps({
-                                  fieldKey: e.target.value,
-                                  label: selected?.label || e.target.value,
-                                });
-                              }}
-                              className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
-                            >
-                              <option value="">Select a custom field...</option>
-                              {availableCustomFields.map((f) => (
-                                <option key={f.key} value={f.key}>
-                                  {f.label} ({f.key})
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
+                    {(selectedBlock as LayoutBlock).type === "custom_field" && (() => {
+                      const blkProps = (selectedBlock as LayoutBlock).props || {};
+                      const fieldType: CustomFieldType = blkProps.fieldType || "text";
+                      const currentOptions: string[] = Array.isArray(blkProps.options) ? blkProps.options : [];
+                      const handleSaveReusable = async () => {
+                        const rawLabel = String(blkProps.label || "").trim();
+                        const rawKey = String(blkProps.fieldKey || "").trim() || slugifyCustomFieldKey(rawLabel);
+                        if (!rawLabel || !rawKey) {
+                          setErrorMsg("Enter a Field Label before saving as a reusable field.");
+                          return;
+                        }
+                        setSavingReusableField(true);
+                        setErrorMsg(null);
+                        try {
+                          const res = await saveCustomField({
+                            key: rawKey,
+                            label: rawLabel,
+                            type: fieldType,
+                            options: currentOptions,
+                            defaultValue: blkProps.defaultValue || undefined,
+                            isRequired: Boolean(blkProps.isRequired),
+                          });
+                          if (res.success) {
+                            const updatedList = await getCustomFields();
+                            setAvailableCustomFields(updatedList || []);
+                            setSuccessMsg(`Saved "${rawLabel}" to reusable custom fields.`);
+                            setTimeout(() => setSuccessMsg(null), 3000);
+                          } else {
+                            setErrorMsg(res.error || "Failed to save custom field.");
+                          }
+                        } catch (err: any) {
+                          setErrorMsg(err?.message || "Failed to save custom field.");
+                        } finally {
+                          setSavingReusableField(false);
+                        }
+                      };
+
+                      return (
+                        <div className="space-y-3">
+                          {availableCustomFields.length > 0 && (
+                            <div>
+                              <label className="font-semibold text-foreground block mb-1">Load Saved Field</label>
+                              <select
+                                value={
+                                  availableCustomFields.some((f) => f.key === blkProps.fieldKey)
+                                    ? blkProps.fieldKey
+                                    : ""
+                                }
+                                onChange={(e) => {
+                                  const selected = availableCustomFields.find((f) => f.key === e.target.value);
+                                  if (!selected) return;
+                                  const opts = Array.isArray(selected.options) ? selected.options : [];
+                                  setCustomOptionsDraft(opts.join(", "));
+                                  updateBlockProps({
+                                    fieldKey: selected.key,
+                                    label: selected.label,
+                                    fieldType: selected.type || "text",
+                                    fieldTypeExplicit: true,
+                                    options: opts,
+                                    defaultValue: selected.default_value || "",
+                                    isRequired: Boolean(selected.is_required),
+                                  });
+                                }}
+                                className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
+                              >
+                                <option value="">— Define custom on this layout —</option>
+                                {availableCustomFields.map((f) => (
+                                  <option key={f.key} value={f.key}>
+                                    {f.label} ({f.type})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+
+                          <div>
+                            <label className="font-semibold text-foreground block mb-1">Field Label</label>
                             <input
                               type="text"
-                              value={(selectedBlock as LayoutBlock).props?.fieldKey || ""}
-                              onChange={(e) => updateBlockProps({ fieldKey: e.target.value })}
-                              placeholder="e.g. po_number, vat_id"
-                              className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none font-mono"
+                              value={blkProps.label ?? ""}
+                              onChange={(e) => {
+                                const nextLabel = e.target.value;
+                                const prevAutoKey = slugifyCustomFieldKey(blkProps.label || "");
+                                const currKey = String(blkProps.fieldKey || "");
+                                const shouldAutoKey =
+                                  !currKey ||
+                                  currKey === prevAutoKey ||
+                                  currKey === "custom_field" ||
+                                  /^custom_field_\d+$/.test(currKey);
+                                const nextKey = shouldAutoKey ? slugifyCustomFieldKey(nextLabel) : currKey;
+                                updateBlockProps({
+                                  label: nextLabel,
+                                  ...(shouldAutoKey && nextKey ? { fieldKey: nextKey } : {}),
+                                });
+                              }}
+                              placeholder="e.g. Purchase Order #, Vehicle No"
+                              className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
                             />
+                          </div>
+
+                          <div>
+                            <label className="font-semibold text-foreground block mb-1">Input Data Type</label>
+                            <select
+                              value={fieldType}
+                              onChange={(e) =>
+                                updateBlockProps({
+                                  fieldType: e.target.value as CustomFieldType,
+                                  fieldTypeExplicit: true,
+                                })
+                              }
+                              className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
+                            >
+                              <option value="text">Text</option>
+                              <option value="number">Number</option>
+                              <option value="date">Date</option>
+                              <option value="dropdown">Dropdown (Options)</option>
+                              <option value="boolean">Checkbox (Yes / No)</option>
+                            </select>
+                          </div>
+
+                          {fieldType === "dropdown" && (
+                            <div>
+                              <label className="font-semibold text-foreground block mb-1">
+                                Dropdown Options (comma-separated)
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={customOptionsDraft}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setCustomOptionsDraft(raw);
+                                  const parsedOpts = raw
+                                    .split(/[\n,]+/)
+                                    .map((s) => s.trim())
+                                    .filter(Boolean);
+                                  updateBlockProps({ options: parsedOpts });
+                                }}
+                                placeholder="e.g. Cash, Bank Transfer, Courier"
+                                className="w-full bg-card/40 border border-border rounded-xl p-2 text-xs text-foreground focus:border-brand-500 outline-none resize-y"
+                              />
+                            </div>
                           )}
+
+                          {fieldType !== "boolean" && fieldType !== "dropdown" && fieldType !== "date" && (
+                            <div>
+                              <label className="font-semibold text-foreground block mb-1">Input Hint / Placeholder</label>
+                              <input
+                                type="text"
+                                value={blkProps.placeholder ?? ""}
+                                onChange={(e) => updateBlockProps({ placeholder: e.target.value })}
+                                placeholder="e.g. Enter PO number for this invoice..."
+                                className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
+                              />
+                            </div>
+                          )}
+
+                          <div>
+                            <label className="font-semibold text-foreground block mb-1">Default Value (Optional)</label>
+                            {fieldType === "boolean" ? (
+                              <select
+                                value={String(blkProps.defaultValue ?? "")}
+                                onChange={(e) => updateBlockProps({ defaultValue: e.target.value })}
+                                className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
+                              >
+                                <option value="">Unchecked (No)</option>
+                                <option value="true">Checked (Yes)</option>
+                              </select>
+                            ) : fieldType === "dropdown" ? (
+                              <select
+                                value={String(blkProps.defaultValue ?? "")}
+                                onChange={(e) => updateBlockProps({ defaultValue: e.target.value })}
+                                className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
+                              >
+                                <option value="">— No default —</option>
+                                {currentOptions.map((opt, idx) => (
+                                  <option key={idx} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                type={fieldType === "number" ? "number" : fieldType === "date" ? "date" : "text"}
+                                value={blkProps.defaultValue ?? ""}
+                                onChange={(e) => updateBlockProps({ defaultValue: e.target.value })}
+                                placeholder="Fallback if left blank"
+                                className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
+                              />
+                            )}
+                          </div>
+
+                          <div className="space-y-2 pt-1">
+                            <label className="flex items-center gap-2 cursor-pointer text-xs">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(blkProps.isRequired)}
+                                onChange={(e) => updateBlockProps({ isRequired: e.target.checked })}
+                                className="rounded border-border text-brand-500"
+                              />
+                              <span className="font-medium text-foreground">Required when creating invoice</span>
+                            </label>
+                            <label className="flex items-center gap-2 cursor-pointer text-xs">
+                              <input
+                                type="checkbox"
+                                checked={blkProps.showLabel !== false}
+                                onChange={(e) => updateBlockProps({ showLabel: e.target.checked })}
+                                className="rounded border-border text-brand-500"
+                              />
+                              <span className="font-medium text-foreground">Show label prefix on invoice</span>
+                            </label>
+                          </div>
+
+                          <div className="pt-2 border-t border-border/60 space-y-2">
+                            <div>
+                              <label className="font-semibold text-muted-foreground block mb-1 text-[11px]">
+                                Field Key (Data ID)
+                              </label>
+                              <input
+                                type="text"
+                                value={blkProps.fieldKey ?? ""}
+                                onChange={(e) => updateBlockProps({ fieldKey: e.target.value })}
+                                onBlur={(e) => {
+                                  const cleaned = slugifyCustomFieldKey(e.target.value);
+                                  if (cleaned && cleaned !== e.target.value) {
+                                    updateBlockProps({ fieldKey: cleaned });
+                                  }
+                                }}
+                                placeholder="e.g. po_number"
+                                className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none font-mono"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              disabled={savingReusableField}
+                              onClick={handleSaveReusable}
+                              className="w-full py-1.5 px-3 rounded-xl border border-brand-500/30 bg-brand-500/10 hover:bg-brand-500/20 text-brand-500 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              {savingReusableField ? "Saving Field..." : "Save to Reusable Fields"}
+                            </button>
+                          </div>
                         </div>
-                        <div>
-                          <label className="font-semibold text-foreground block mb-1">Custom Label</label>
-                          <input
-                            type="text"
-                            value={(selectedBlock as LayoutBlock).props?.label || ""}
-                            onChange={(e) => updateBlockProps({ label: e.target.value })}
-                            placeholder="e.g. Purchase Order #"
-                            className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
-                          />
-                        </div>
-                      </div>
-                    )}
+                      );
+                    })()}
 
                     {/* 11. Signature */}
                     {(selectedBlock as LayoutBlock).type === "signature" && (

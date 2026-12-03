@@ -4,7 +4,8 @@ import MainPage from './MainPage';
 import { getActivePlans } from "@/lib/plans-db";
 import { redirect } from "next/navigation";
 import { getUserContext } from "../actions/rbac";
-import { isSettingsSectionAllowed } from "./settings-permissions";
+import { isSettingsSectionAllowed, SETTINGS_SLUG_TO_TAB } from "./settings-permissions";
+import { getPosAddonStatus } from "@/lib/pos/entitlement";
 
 export const dynamic = "force-dynamic";
 
@@ -36,8 +37,10 @@ export default async function SettingsServerPage({
   const resolvedSearchParams = await searchParams;
   const tabParam = resolvedSearchParams?.tab;
   if (tabParam) {
-    const { role } = await getUserContext();
-    if (!role || !isSettingsSectionAllowed(tabParam, role)) {
+    const { role, tenantId } = await getUserContext();
+    const mappedTab = SETTINGS_SLUG_TO_TAB[tabParam.toLowerCase().trim()] || tabParam.toLowerCase().trim();
+    const posStatus = mappedTab === "integrations" ? await getPosAddonStatus(tenantId) : null;
+    if (!role || !isSettingsSectionAllowed(tabParam, role, posStatus ? { hasPosAddon: posStatus.hasAddon } : undefined)) {
       redirect("/settings");
     }
   }

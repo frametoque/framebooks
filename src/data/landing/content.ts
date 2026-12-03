@@ -267,7 +267,7 @@ export const faqs = [
   },
   {
     q: 'Can I track multiple bank accounts?',
-    a: 'Yes. Manage multiple commercial bank accounts, petty cash, and cards. Transfer funds between them with full traceability.'
+    a: 'Yes. Manage multiple bank accounts, petty cash, and cards. Transfer funds between them with full traceability.'
   },
   {
     q: 'How do quotations turn into invoices?',

@@ -11,6 +11,11 @@ import { getInvoiceLayouts, getCustomFields } from "../../actions/invoice-layout
 import { getTenantInfo } from "../../actions/tenants";
 import { InvoiceLayoutAndCustomFields } from "../components/InvoiceLayoutAndCustomFields";
 import { InvoiceLayoutRecord, CustomFieldDefinition } from "@/lib/invoice-layout/types";
+import {
+  resolveCustomFieldsForDocument,
+  seedDefaultCustomFieldValues,
+  validateRequiredCustomFields,
+} from "@/lib/invoice-layout/custom-fields";
 import CategoryPicker from "../../components/CategoryPicker";
 import { useRole } from "../../context/RoleContext";
 
@@ -64,6 +69,7 @@ export default function NewInvoicePage() {
   const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([]);
   const [selectedLayoutId, setSelectedLayoutId] = useState<string>("");
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, any>>({});
+  const [missingCustomFieldKeys, setMissingCustomFieldKeys] = useState<string[]>([]);
   const [tenantPlan, setTenantPlan] = useState<string>("Free");
 
   useEffect(() => {
@@ -216,6 +222,16 @@ export default function NewInvoicePage() {
     return blockMax;
   })();
 
+  const resolvedCustomFields = resolveCustomFieldsForDocument(activeLayout?.definition, customFields);
+
+  useEffect(() => {
+    if (resolvedCustomFields.length === 0) return;
+    setCustomFieldValues((prev) => {
+      const { changed, values } = seedDefaultCustomFieldValues(resolvedCustomFields, prev);
+      return changed ? values : prev;
+    });
+  }, [activeLayout, customFields]);
+
   const handleLineItemChange = (id: number, field: string, value: any) => {
     setLineItems(prev => prev.map(item =>
       item.id === id ? { ...item, [field]: value } : item
@@ -250,6 +266,13 @@ export default function NewInvoicePage() {
       alert(`This invoice layout allows a maximum of ${layoutMaxItems} line item${layoutMaxItems > 1 ? "s" : ""}. Please remove extra items before saving.`);
       return;
     }
+    const customValidation = validateRequiredCustomFields(resolvedCustomFields, customFieldValues);
+    if (!customValidation.valid) {
+      setMissingCustomFieldKeys(customValidation.missingKeys);
+      alert(`Please input required custom field data for this invoice: ${customValidation.missingLabels.join(", ")}`);
+      return;
+    }
+    const { values: finalCustomFieldValues } = seedDefaultCustomFieldValues(resolvedCustomFields, customFieldValues);
     setIsSubmitting(true);
     try {
       const res = await createInvoice({
@@ -257,11 +280,10 @@ export default function NewInvoicePage() {
         category: selectedCategories.join(", "),
         subtotal, total, totalDue,
         layoutId: selectedLayoutId || null,
-        customFieldValues,
+        customFieldValues: finalCustomFieldValues,
       }, lineItems);
       if (res?.error) throw new Error(res.error);
-      router.push("/user/invoices");
-      router.refresh();
+      router.push("/invoices");
     } catch (e: any) {
       console.error(e);
       if (e?.message?.includes("LIMIT_EXCEEDED")) {
@@ -279,7 +301,6 @@ export default function NewInvoicePage() {
         <Link href="/user/invoices" className="p-2 hover:bg-black/10 dark:hover:bg-white/10 rounded-full transition-colors text-gray-400 hover:text-foreground">
           <MdArrowBack className="w-5 h-5" />
         </Link>
-        <h1 className="text-3xl font-bold">Create Invoice</h1>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-8">
@@ -429,20 +450,22 @@ export default function NewInvoicePage() {
                 ))}
               </select>
             </div>
-          </div>
 
-          {/* Invoice Layout & Custom Fields */}
-          <InvoiceLayoutAndCustomFields
-            selectedLayoutId={selectedLayoutId}
-            onLayoutChange={setSelectedLayoutId}
-            customFieldValues={customFieldValues}
-            onCustomFieldChange={(key, value) =>
-              setCustomFieldValues((prev) => ({ ...prev, [key]: value }))
-            }
-            layouts={layouts}
-            customFields={customFields}
-            tenantPlan={tenantPlan}
-          />
+            <InvoiceLayoutAndCustomFields
+              embedded
+              selectedLayoutId={selectedLayoutId}
+              onLayoutChange={setSelectedLayoutId}
+              customFieldValues={customFieldValues}
+              onCustomFieldChange={(key, value) => {
+                setCustomFieldValues((prev) => ({ ...prev, [key]: value }));
+                setMissingCustomFieldKeys((prev) => prev.filter((k) => k !== key));
+              }}
+              layouts={layouts}
+              customFields={customFields}
+              tenantPlan={tenantPlan}
+              missingFieldKeys={missingCustomFieldKeys}
+            />
+          </div>
         </div>
 
         {/* Right Column: Line Items & Actions */}

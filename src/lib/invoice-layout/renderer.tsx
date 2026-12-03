@@ -1503,13 +1503,38 @@ export function InvoiceRenderer({
       case "custom_field": {
         const key = block.props?.fieldKey;
         const label = block.props?.label || key || "Custom Field";
-        const val = invoice?.custom_field_values?.[key] || block.props?.defaultValue || "—";
+        const showLabel = block.props?.showLabel !== false;
+        const rawVal = key ? invoice?.custom_field_values?.[key] : undefined;
+        const hasVal = rawVal !== undefined && rawVal !== null && rawVal !== "";
+        const defaultVal = block.props?.defaultValue;
+        const hasDefault = defaultVal !== undefined && defaultVal !== null && String(defaultVal) !== "";
+        let displayVal: string;
+        if (hasVal) {
+          if (typeof rawVal === "boolean") {
+            displayVal = rawVal ? "Yes" : "No";
+          } else if (block.props?.fieldType === "date") {
+            displayVal = formatDate(String(rawVal));
+          } else {
+            displayVal = String(rawVal);
+          }
+        } else if (hasDefault) {
+          displayVal = String(defaultVal);
+        } else {
+          displayVal = isInteractive ? `[${label}]` : "—";
+        }
         const valWeight = styles.fontWeight || "semibold";
         const valStyle = styles.fontStyle || "normal";
         content = (
           <div className="text-xs" style={{ fontSize: styles.fontSize ? `${styles.fontSize}pt` : undefined }}>
-            <span className="text-gray-500 font-medium" style={{ fontStyle: "normal" }}>{label}: </span>
-            <span style={{ color: styles.color || textColor, fontWeight: valWeight, fontStyle: valStyle }}>{String(val)}</span>
+            {showLabel && (
+              <span className="text-gray-500 font-medium" style={{ fontStyle: "normal" }}>{label}: </span>
+            )}
+            <span
+              className={!hasVal && !hasDefault && isInteractive ? "text-brand-600/80 italic" : undefined}
+              style={{ color: !hasVal && !hasDefault && isInteractive ? undefined : (styles.color || textColor), fontWeight: valWeight, fontStyle: valStyle }}
+            >
+              {displayVal}
+            </span>
           </div>
         );
         break;

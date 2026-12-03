@@ -1439,7 +1439,13 @@ export async function getInvoiceByIdAdmin(invoiceId: string) {
       SELECT name, definition FROM invoice_layouts 
       WHERE tenant_id = ${tenantId} 
         AND is_active = true 
-        AND (document_type = 'invoice' OR document_type = 'both')
+        AND (document_type = 'invoice' OR document_type = 'all' OR document_type = 'both')
+      ORDER BY
+        CASE
+          WHEN document_type = 'invoice' THEN 1
+          WHEN document_type = 'all' THEN 2
+          ELSE 3
+        END
       LIMIT 1
     ) def_il ON true
     WHERE i.invoice_id = ${invoiceId} AND i.tenant_id = ${tenantId}
@@ -2103,6 +2109,7 @@ export async function createInvoice(invoiceData: any, lineItems: any[]) {
 
   try {
     revalidatePath('/user/invoices');
+    revalidatePath('/invoices');
     revalidatePath('/user/dashboard');
   } catch (e) {
     console.warn("revalidatePath error:", e);
@@ -2755,17 +2762,23 @@ export async function createQuotation(data: any, lineItems: any[] = []) {
 
   const quotationNumber = await generateUniqueQuotationNumber(tenantId);
 
+  await sql`ALTER TABLE admin_quotations ADD COLUMN IF NOT EXISTS custom_field_values JSONB DEFAULT '{}'::jsonb`.catch(() => {});
+  const customFieldValues =
+    data.customFieldValues && typeof data.customFieldValues === 'object'
+      ? data.customFieldValues
+      : {};
+
   const result = await sql`
     INSERT INTO admin_quotations (
       quotation_number, date, amount, advance, total_due, discount,
       description, category, payment_method, invoice_id, client_id, receipt_url, status, bank_account_id, notes, legal_name, tenant_id,
-      layout_id, layout_snapshot
+      layout_id, layout_snapshot, custom_field_values
     )
     VALUES (
       ${quotationNumber}, ${data.date}, ${data.amount}, ${advance}, ${totalDue}, ${discount},
       ${data.description}, ${data.category}, ${data.paymentMethod},
       ${data.invoiceId || null}, ${data.clientId || null}, ${data.receiptUrl || null}, 'draft', ${data.bankAccountId || null}, ${data.notes || null}, ${data.legalName || null}, ${tenantId},
-      ${assignedLayoutId}, ${layoutSnapshot ? sql.json(layoutSnapshot) : null}
+      ${assignedLayoutId}, ${layoutSnapshot ? sql.json(layoutSnapshot) : null}, ${sql.json(customFieldValues)}
     )
     RETURNING id, quotation_number
   `;
@@ -2840,6 +2853,12 @@ export async function updateQuotation(id: number, data: any, lineItems: any[] = 
       `;
     }
 
+    await sql`ALTER TABLE admin_quotations ADD COLUMN IF NOT EXISTS custom_field_values JSONB DEFAULT '{}'::jsonb`.catch(() => {});
+    const customFieldValues =
+      data.customFieldValues && typeof data.customFieldValues === 'object'
+        ? data.customFieldValues
+        : {};
+
     await sql`
       UPDATE admin_quotations 
       SET 
@@ -2857,7 +2876,8 @@ export async function updateQuotation(id: number, data: any, lineItems: any[] = 
         notes         = ${data.notes || null},
         legal_name    = ${data.legalName || null},
         layout_id     = ${assignedLayoutId},
-        layout_snapshot = ${layoutSnapshot ? sql.json(layoutSnapshot) : null}
+        layout_snapshot = ${layoutSnapshot ? sql.json(layoutSnapshot) : null},
+        custom_field_values = ${sql.json(customFieldValues)}
       WHERE id = ${id} AND status != 'confirmed' AND tenant_id = ${tenantId}
     `;
 
@@ -2987,7 +3007,8 @@ export async function confirmQuotation(quotationId: number, quotationData: any, 
       INSERT INTO invoices (
         invoice_id, client_id, user_email, project_name, date,
         subtotal, discount, total, advance, total_due,
-        work_status, payment_status, currency, bank_account_id, tenant_id
+        work_status, payment_status, currency, bank_account_id, tenant_id,
+        custom_field_values
       ) VALUES (
         ${invoiceId},
         ${resolvedClientId || null},
@@ -3003,7 +3024,8 @@ export async function confirmQuotation(quotationId: number, quotationData: any, 
         'unpaid',
         'LKR',
         ${bankAccountId},
-        ${tenantId}
+        ${tenantId},
+        ${sql.json(typeof q.custom_field_values === 'object' && q.custom_field_values ? q.custom_field_values : {})}
       )
     `;
     await incrementLifetimeUsage(Number(tenantId), 'invoices');
@@ -3124,6 +3146,13 @@ export async function getQuotationById(quotationId: string) {
       layout_snapshot: q.layout_snapshot || null,
       layout_name: q.layout_name || null,
       active_layout_definition: q.active_layout_definition || null,
+      custom_field_values: (() => {
+        try {
+          if (typeof q.custom_field_values === 'string') return JSON.parse(q.custom_field_values);
+          if (q.custom_field_values && typeof q.custom_field_values === 'object') return q.custom_field_values;
+        } catch {}
+        return {};
+      })(),
       items: itemRows.map((i: any) => ({
         id: i.id,
         description: i.description,

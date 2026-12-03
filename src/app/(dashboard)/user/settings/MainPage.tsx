@@ -15,7 +15,10 @@ import InvoiceLayoutTab from "./invoice-layout/InvoiceLayoutTab";
 import { NotificationsTab } from "./NotificationsTab";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
-import { updateTenantInfo, getTeamMembers, updateTeamMemberRole, removeTeamMember, leaveTeam, getCurrentUserRole, resetWorkspace, deleteWorkspace, deletePersonalAccount, deleteTeamInvitation } from "../actions/tenants";
+import { updateTenantInfo, updateTenantAccent, getTeamMembers, updateTeamMemberRole, removeTeamMember, leaveTeam, getCurrentUserRole, resetWorkspace, deleteWorkspace, deletePersonalAccount, deleteTeamInvitation } from "../actions/tenants";
+import { extractKeyColorsFromFile } from "@/lib/theme/extractLogoColor";
+import { generateTenantThemeCss, resolveHeroAccentHex, generateAccentPalette } from "@/lib/theme/accent";
+import { invalidateClientTenantInfo } from "@/lib/tenant/clientTenantInfo";
 import { exportData, exportReport } from "../actions/export";
 import DateRangeSelector from "../components/DateRangeSelector";
 import { getRoles } from "../actions/roles";
@@ -347,10 +350,14 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
   const router = useRouter();
 
   const cachedRole = settingsMemoryCache?.currentUserRole;
+  const cachedTenantInfo = settingsMemoryCache?.tenantInfo;
+  const cachedPosOptions = cachedTenantInfo
+    ? { hasPosAddon: Boolean(cachedTenantInfo.has_pos_addon && cachedTenantInfo.can_use_pos !== false) }
+    : undefined;
   const targetTabFromSection = initialSection ? SETTINGS_SLUG_TO_TAB[initialSection] : undefined;
   const targetTabFromQuery = searchParams.get("tab") ? SETTINGS_SLUG_TO_TAB[searchParams.get("tab")!] : undefined;
   const requestedTab = targetTabFromSection || targetTabFromQuery;
-  const isAllowedInitial = !requestedTab || !cachedRole || isSettingsSectionAllowed(requestedTab, cachedRole);
+  const isAllowedInitial = !requestedTab || !cachedRole || isSettingsSectionAllowed(requestedTab, cachedRole, cachedPosOptions);
 
   const [activeTab, setActiveTab] = useState(isAllowedInitial && requestedTab ? requestedTab : "profile");
   const [activeView, setActiveView] = useState(isAllowedInitial && requestedTab ? "form" : "hub");
@@ -362,10 +369,14 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
   });
 
   const [currentUserRole, setCurrentUserRole] = useState<string | null>(() => settingsMemoryCache?.currentUserRole || null);
+  const [tenantInfo, setTenantInfo] = useState<{ plan: string, name: string, logo_url: string | null, industry: string | null, phone: string | null, email: string | null, website: string | null, address: string | null, accent_color?: string | null, has_pos_addon?: boolean, can_use_pos?: boolean }>(() => settingsMemoryCache?.tenantInfo || { plan: "Free", name: "My Business", logo_url: null, industry: null, phone: null, email: null, website: null, address: null, accent_color: null, has_pos_addon: false, can_use_pos: false });
+  const [tenantInfoLoaded, setTenantInfoLoaded] = useState<boolean>(() => Boolean(settingsMemoryCache?.tenantInfo));
+  const hasPosActivated = Boolean(tenantInfo?.has_pos_addon && tenantInfo?.can_use_pos !== false);
+  const sectionPermissionOptions = tenantInfoLoaded ? { hasPosAddon: hasPosActivated } : undefined;
 
-  // Role guard effect: immediately revert to profile/hub if activeTab is forbidden for current role
+  // Role & POS entitlement guard effect: immediately revert to profile/hub if activeTab is forbidden
   useEffect(() => {
-    if (currentUserRole && !isSettingsSectionAllowed(activeTab, currentUserRole)) {
+    if (currentUserRole && !isSettingsSectionAllowed(activeTab, currentUserRole, sectionPermissionOptions)) {
       setActiveTab("profile");
       setActiveView("hub");
       if (typeof window !== "undefined") {
@@ -373,12 +384,12 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
         window.dispatchEvent(new CustomEvent("update-title", { detail: "Settings" }));
       }
     }
-  }, [currentUserRole, activeTab]);
+  }, [currentUserRole, activeTab, tenantInfoLoaded, hasPosActivated]);
 
   useEffect(() => {
     if (initialSection) {
       const mapped = SETTINGS_SLUG_TO_TAB[initialSection] || "profile";
-      if (currentUserRole && !isSettingsSectionAllowed(mapped, currentUserRole)) {
+      if (currentUserRole && !isSettingsSectionAllowed(mapped, currentUserRole, sectionPermissionOptions)) {
         setActiveTab("profile");
         setActiveView("hub");
         if (typeof window !== "undefined") {
@@ -402,7 +413,7 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
         }
       }
     }
-  }, [initialSection, currentUserRole]);
+  }, [initialSection, currentUserRole, tenantInfoLoaded, hasPosActivated]);
 
   // Auto-scroll active tab into view when navigating or switching tabs
   const navTabsRef = useRef<HTMLDivElement>(null);
@@ -419,7 +430,7 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
     const tabParam = searchParams.get("tab");
     if (tabParam) {
       const mapped = SETTINGS_SLUG_TO_TAB[tabParam] || "profile";
-      if (currentUserRole && !isSettingsSectionAllowed(mapped, currentUserRole)) {
+      if (currentUserRole && !isSettingsSectionAllowed(mapped, currentUserRole, sectionPermissionOptions)) {
         setActiveTab("profile");
         setActiveView("hub");
         if (typeof window !== "undefined") {
@@ -430,7 +441,7 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
       setActiveTab(mapped);
       setActiveView("form");
     }
-  }, [searchParams, currentUserRole]);
+  }, [searchParams, currentUserRole, tenantInfoLoaded, hasPosActivated]);
 
   useEffect(() => {
     if (!initialSection && !searchParams.get("tab") && typeof window !== "undefined") {
@@ -438,7 +449,7 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
       const slug = match ? match[1] : "";
       if (slug && SETTINGS_SLUG_TO_TAB[slug]) {
         const mapped = SETTINGS_SLUG_TO_TAB[slug];
-        if (currentUserRole && !isSettingsSectionAllowed(mapped, currentUserRole)) {
+        if (currentUserRole && !isSettingsSectionAllowed(mapped, currentUserRole, sectionPermissionOptions)) {
           setActiveTab("profile");
           setActiveView("hub");
           window.history.replaceState(null, '', '/settings');
@@ -448,7 +459,7 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
         setActiveView("form");
       }
     }
-  }, [currentUserRole]);
+  }, [currentUserRole, tenantInfoLoaded, hasPosActivated]);
   const [loading, setLoading] = useState(() => !settingsMemoryCache);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -456,7 +467,6 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
   const [userNameSuccess, setUserNameSuccess] = useState(false);
   const [customPasskeys, setCustomPasskeys] = useState<any[]>(() => settingsMemoryCache?.passkeys || []);
   const { autoLockDuration, setAutoLockDuration, highSecurityMode, setHighSecurityMode, requireAuth } = useAppLock();
-  const [tenantInfo, setTenantInfo] = useState<{ plan: string, name: string, logo_url: string | null, industry: string | null, phone: string | null, email: string | null, website: string | null, address: string | null, accent_color?: string | null, has_pos_addon?: boolean }>(() => settingsMemoryCache?.tenantInfo || { plan: "Free", name: "My Business", logo_url: null, industry: null, phone: null, email: null, website: null, address: null, accent_color: null, has_pos_addon: false });
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("Viewer");
   const [isInviting, setIsInviting] = useState(false);
@@ -610,6 +620,7 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
               fetchedTenant = data;
               setTenantInfo(data);
             }
+            setTenantInfoLoaded(true);
             if (role) {
               fetchedRole = role;
               setCurrentUserRole(role);
@@ -649,7 +660,7 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
         window.dispatchEvent(new CustomEvent("update-title", { detail: "Settings" }));
       } else {
         const mapped = SETTINGS_SLUG_TO_TAB[slug] || "profile";
-        if (currentUserRole && !isSettingsSectionAllowed(mapped, currentUserRole)) {
+        if (currentUserRole && !isSettingsSectionAllowed(mapped, currentUserRole, sectionPermissionOptions)) {
           setActiveTab("profile");
           setActiveView("hub");
           window.history.replaceState(null, '', '/settings');
@@ -664,7 +675,7 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [currentUserRole]);
+  }, [currentUserRole, tenantInfoLoaded, hasPosActivated]);
 
   // Sync dashboard top-bar title dynamically
   useEffect(() => {
@@ -740,6 +751,20 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
 
   const [logoUploading, setLogoUploading] = useState(false);
   const [isDraggingLogo, setIsDraggingLogo] = useState(false);
+  const [logoColorModal, setLogoColorModal] = useState<{
+    logoUrl: string;
+    primaryHex: string;
+    paletteHexes: string[];
+  } | null>(null);
+  const [selectedLogoColor, setSelectedLogoColor] = useState<string>("");
+  const [applyingLogoColor, setApplyingLogoColor] = useState(false);
+  const [logoColorError, setLogoColorError] = useState<string | null>(null);
+  const [logoColorAppliedMsg, setLogoColorAppliedMsg] = useState<string | null>(null);
+
+  const canManageAppearance =
+    currentUserRole === "owner" ||
+    currentUserRole === "Super Admin" ||
+    currentUserRole === "Admin";
 
   const processLogoFile = async (file: File) => {
     const validTypes = ["image/jpeg", "image/png", "image/gif", "image/webp"];
@@ -756,21 +781,96 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
     try {
       const form = new FormData();
       form.append("file", file);
-      const res = await fetch("/api/upload/logo", { method: "POST", body: form });
-      const data = await res.json();
-      if (res.ok && data.url) {
-        setTenantInfo(prev => ({ ...prev, logo_url: data.url }));
+      const [uploadRes, extractedColors] = await Promise.all([
+        fetch("/api/upload/logo", { method: "POST", body: form }).then(async (r) => ({
+          ok: r.ok,
+          data: await r.json(),
+        })),
+        canManageAppearance
+          ? extractKeyColorsFromFile(file)
+          : Promise.resolve({ primaryHex: null, paletteHexes: [] }),
+      ]);
+      if (uploadRes.ok && uploadRes.data.url) {
+        const uploadedUrl = uploadRes.data.url;
+        invalidateClientTenantInfo();
+        setTenantInfo(prev => ({ ...prev, logo_url: uploadedUrl }));
         if (settingsMemoryCache) {
-          settingsMemoryCache.tenantInfo = { ...settingsMemoryCache.tenantInfo, logo_url: data.url };
+          settingsMemoryCache.tenantInfo = { ...settingsMemoryCache.tenantInfo, logo_url: uploadedUrl };
+        }
+        if (canManageAppearance && extractedColors.primaryHex) {
+          const currentAccent = (tenantInfo.accent_color || "").toUpperCase();
+          if (extractedColors.primaryHex.toUpperCase() !== currentAccent) {
+            setSelectedLogoColor(extractedColors.primaryHex);
+            setLogoColorError(null);
+            setLogoColorModal({
+              logoUrl: uploadedUrl,
+              primaryHex: extractedColors.primaryHex,
+              paletteHexes: extractedColors.paletteHexes,
+            });
+          }
         }
       } else {
-        alert(data.error || "Upload failed");
+        alert(uploadRes.data.error || "Upload failed");
       }
     } catch (err) {
       console.error(err);
       alert("Upload failed. Please try again.");
     } finally {
       setLogoUploading(false);
+    }
+  };
+
+  const handleApplyLogoColor = async () => {
+    if (!selectedLogoColor || !canManageAppearance) return;
+    const hasPro = tenantInfo.plan === "Pro" || tenantInfo.plan === "Pro Plus";
+    if (!hasPro) {
+      setLogoColorModal(null);
+      window.dispatchEvent(
+        new CustomEvent("upgrade-modal:open", {
+          detail: "Custom workspace accent colors are available on Pro and Pro Plus plans. Upgrade to apply your logo color across your workspace.",
+        })
+      );
+      return;
+    }
+
+    setApplyingLogoColor(true);
+    setLogoColorError(null);
+    try {
+      const res = await updateTenantAccent(selectedLogoColor);
+      if (res.success) {
+        const finalColor = res.accentColor || selectedLogoColor;
+        const newCss = generateTenantThemeCss(finalColor);
+        const clientTag = document.getElementById("tenant-accent-theme-client") as HTMLStyleElement | null;
+        const ssrTag = document.getElementById("tenant-accent-theme-ssr") as HTMLStyleElement | null;
+        if (clientTag) {
+          clientTag.innerHTML = newCss;
+          clientTag.disabled = false;
+        }
+        if (ssrTag) {
+          ssrTag.innerHTML = newCss;
+          ssrTag.disabled = false;
+        }
+        document.documentElement.style.setProperty("--accent", resolveHeroAccentHex(finalColor));
+        try {
+          localStorage.setItem("framebooks_accent_color", finalColor);
+          document.cookie = `fb_accent_color=${encodeURIComponent(finalColor)}; path=/; max-age=31536000; SameSite=Lax`;
+        } catch {}
+        window.dispatchEvent(new CustomEvent("accent:change", { detail: finalColor }));
+        invalidateClientTenantInfo();
+        setTenantInfo((prev) => ({ ...prev, accent_color: finalColor }));
+        if (settingsMemoryCache) {
+          settingsMemoryCache.tenantInfo = { ...settingsMemoryCache.tenantInfo, accent_color: finalColor };
+        }
+        setLogoColorModal(null);
+        setLogoColorAppliedMsg(`Workspace appearance updated to ${finalColor}`);
+        setTimeout(() => setLogoColorAppliedMsg(null), 4000);
+      } else {
+        setLogoColorError(res.error || "Failed to update workspace appearance.");
+      }
+    } catch (err: any) {
+      setLogoColorError(err?.message || "Failed to update workspace appearance.");
+    } finally {
+      setApplyingLogoColor(false);
     }
   };
 
@@ -1085,7 +1185,7 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
                   { name: "Security", sub: "Manage App Lock and authentication passkeys.", icon: MdSecurity, id: "profile", allowed: true },
                   { name: "Billing & Plans", sub: "Manage your subscription and payments.", icon: MdCreditCard, id: "billing", allowed: isSettingsSectionAllowed("billing", currentUserRole) },
                   { name: "Team & Permissions", sub: "Manage team members, invitations, and custom roles.", icon: MdGroup, id: "team", allowed: isSettingsSectionAllowed("team", currentUserRole) },
-                  { name: "3rd Party Integrations", sub: "Two-way stock and order synchronization for online stores.", icon: Plug, id: "integrations", allowed: isSettingsSectionAllowed("integrations", currentUserRole) },
+                  { name: "3rd Party Integrations", sub: "Two-way stock and order synchronization for online stores.", icon: Plug, id: "integrations", allowed: isSettingsSectionAllowed("integrations", currentUserRole, { hasPosAddon: hasPosActivated }) },
                   { name: "Admin Preferences", sub: "Configure default dashboard date range and display preferences.", icon: Sliders, id: "prefs", allowed: isSettingsSectionAllowed("prefs", currentUserRole) },
                   { name: "Audit Logs", sub: "View system and user activity.", icon: MdHistory, id: "audit_logs", allowed: isSettingsSectionAllowed("audit_logs", currentUserRole) },
                   { name: "Data Export", sub: "Export your workspace data to CSV.", icon: MdDownload, id: "export", allowed: isSettingsSectionAllowed("export", currentUserRole) },
@@ -1164,7 +1264,7 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
                   { name: "Security", id: "profile", icon: MdSecurity, allowed: true },
                   { name: "Billing", id: "billing", icon: MdCreditCard, allowed: isSettingsSectionAllowed("billing", currentUserRole) },
                   { name: "Team & Permissions", id: "team", icon: MdGroup, allowed: isSettingsSectionAllowed("team", currentUserRole) },
-                  { name: "3rd Party Integrations", id: "integrations", icon: Plug, allowed: isSettingsSectionAllowed("integrations", currentUserRole) },
+                  { name: "3rd Party Integrations", id: "integrations", icon: Plug, allowed: isSettingsSectionAllowed("integrations", currentUserRole, { hasPosAddon: hasPosActivated }) },
                   { name: "Preferences", id: "prefs", icon: Sliders, allowed: isSettingsSectionAllowed("prefs", currentUserRole) },
                   { name: "Audit Logs", id: "audit_logs", icon: MdHistory, allowed: isSettingsSectionAllowed("audit_logs", currentUserRole) },
                   { name: "Export", id: "export", icon: MdDownload, allowed: isSettingsSectionAllowed("export", currentUserRole) },
@@ -1296,6 +1396,12 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
                             <span>Supported: JPG, PNG, GIF, WebP</span>
                             <span>Max size: 2MB</span>
                           </div>
+                          {logoColorAppliedMsg && (
+                            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-3 py-2">
+                              <CheckCircle2 className="w-4 h-4 shrink-0" />
+                              <span>{logoColorAppliedMsg}</span>
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -2108,7 +2214,7 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
               <AdminPreferencesView />
             )}
 
-            {activeTab === "integrations" && isSettingsSectionAllowed("integrations", currentUserRole) && (
+            {activeTab === "integrations" && isSettingsSectionAllowed("integrations", currentUserRole, { hasPosAddon: hasPosActivated }) && (
               <IntegrationsTab />
             )}
 
@@ -2254,7 +2360,7 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
               </div>
             )}
 
-            {currentUserRole && !isSettingsSectionAllowed(activeTab, currentUserRole) && (
+            {currentUserRole && !isSettingsSectionAllowed(activeTab, currentUserRole, sectionPermissionOptions) && (
               <div className="bg-card border border-border rounded-3xl p-8 text-center max-w-lg mx-auto my-12 animate-in fade-in">
                 <div className="w-12 h-12 rounded-2xl bg-rose-500/10 text-rose-500 flex items-center justify-center mx-auto mb-4">
                   <MdWarning className="w-6 h-6" />
@@ -2278,6 +2384,117 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Logo Key Color Workspace Appearance Popup */}
+      {logoColorModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-card border border-border rounded-3xl max-w-md w-full p-6 space-y-5 shadow-2xl">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-base font-bold text-foreground">Match Logo Color?</h3>
+              <button
+                type="button"
+                onClick={() => setLogoColorModal(null)}
+                className="p-1.5 rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Selected color preview + swatches */}
+            <div className="p-4 rounded-2xl border border-border bg-muted/20 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span
+                    className="w-10 h-10 rounded-xl border border-white/20 shadow-sm shrink-0"
+                    style={{ backgroundColor: selectedLogoColor }}
+                  />
+                  <div>
+                    <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold block">
+                      Key Color
+                    </span>
+                    <span className="text-sm font-mono font-bold text-foreground">
+                      {selectedLogoColor}
+                    </span>
+                  </div>
+                </div>
+                <div className="w-12 h-12 rounded-xl overflow-hidden border border-border bg-white flex items-center justify-center shrink-0 p-1">
+                  <img
+                    src={logoColorModal.logoUrl}
+                    alt="Uploaded Logo"
+                    className="max-w-full max-h-full object-contain"
+                  />
+                </div>
+              </div>
+
+              {logoColorModal.paletteHexes.length > 1 && (
+                <div className="pt-2 border-t border-border/60 flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-muted-foreground">Detected shades:</span>
+                  <div className="flex items-center gap-1.5">
+                    {logoColorModal.paletteHexes.map((hex) => {
+                      const active = selectedLogoColor.toUpperCase() === hex.toUpperCase();
+                      return (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => setSelectedLogoColor(hex)}
+                          title={hex}
+                          className={`w-6 h-6 rounded-lg border transition-transform cursor-pointer ${
+                            active
+                              ? "border-foreground scale-110 ring-2 ring-brand-500/40"
+                              : "border-white/20 hover:scale-105"
+                          }`}
+                          style={{ backgroundColor: hex }}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Would you like to update your workspace appearance accent color to{" "}
+              <span className="font-mono font-semibold text-foreground">{selectedLogoColor}</span>?
+            </p>
+
+            {logoColorError && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-400 font-medium">
+                {logoColorError}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={applyingLogoColor}
+                onClick={() => setLogoColorModal(null)}
+                className="px-4 py-2.5 rounded-xl border border-border hover:bg-muted text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Keep Current
+              </button>
+              <button
+                type="button"
+                disabled={applyingLogoColor}
+                onClick={handleApplyLogoColor}
+                className="px-5 py-2.5 rounded-xl font-bold text-xs transition-opacity hover:opacity-90 cursor-pointer flex items-center gap-2 shadow-sm disabled:opacity-50"
+                style={{
+                  backgroundColor: selectedLogoColor,
+                  color: generateAccentPalette(selectedLogoColor).foreground,
+                }}
+              >
+                {applyingLogoColor ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Applying...</span>
+                  </>
+                ) : (
+                  <span>Change Appearance</span>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}
