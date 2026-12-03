@@ -324,11 +324,16 @@ export function PosTerminalClient({
         // Auto-check for new or modified WooCommerce products on initial POS load
         checkAndSyncRecentProducts();
 
-        // 2. Real-time Server-Sent Events (SSE) across separate physical cashier devices
+        // 2. Real-time Server-Sent Events (SSE) with exponential backoff (paused when tab hidden to avoid serverless idle churn)
+        let sseAttempts = 0;
         const connectSSE = () => {
-          if (!isMounted) return;
+          if (!isMounted || (typeof document !== "undefined" && document.hidden)) return;
           try {
             es = new EventSource("/api/pos/stock-events");
+
+            es.onopen = () => {
+              sseAttempts = 0;
+            };
 
             es.onmessage = (event) => {
               try {
@@ -376,10 +381,13 @@ export function PosTerminalClient({
                 es = null;
               }
               if (isMounted && !reconnectTimer) {
+                sseAttempts = Math.min(sseAttempts + 1, 5);
+                // Exponential backoff (15s -> 30s -> 60s max) to avoid burning serverless CPU on repeated 15s timeouts
+                const backoffMs = Math.min(60000, 15000 * sseAttempts);
                 reconnectTimer = setTimeout(() => {
                   reconnectTimer = null;
                   connectSSE();
-                }, 3000);
+                }, backoffMs);
               }
             };
           } catch (err) {
@@ -391,7 +399,7 @@ export function PosTerminalClient({
       }
     );
 
-    // 3. Ultra-lightweight version polling fallback (every 4s) to guarantee resilience over network drops
+    // 3. Lightweight version polling fallback (every 15s when visible) to catch remote stock updates cleanly
     let lastKnownVersion = 0;
     const pollInterval = setInterval(async () => {
       if (typeof document !== "undefined" && document.hidden) return;
@@ -407,7 +415,7 @@ export function PosTerminalClient({
           }
         }
       } catch {}
-    }, 4000);
+    }, 15000);
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {

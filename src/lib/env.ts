@@ -50,15 +50,29 @@ export function validateServerEnv(): { valid: boolean; missing: string[] } {
   }
 
   if (missing.length > 0 && process.env.NODE_ENV === "production") {
-    // Check if we are running in a build phase vs actual runtime
+    // Skip runtime failure during Next.js static build / typegen phases
     const isBuildPhase =
       process.env.NEXT_PHASE === "phase-production-build" ||
       process.env.npm_lifecycle_event === "build";
 
     if (!isBuildPhase) {
-      console.warn(
-        `[Environment Warning] Missing critical server environment variables: ${missing.join(", ")}`
-      );
+      const criticalCore = missing.filter((v) => v !== "APP_MASTER_KEY");
+      if (criticalCore.length > 0) {
+        throw new Error(
+          `Missing critical server environment variables: ${criticalCore.join(", ")}`
+        );
+      }
+
+      if (missing.includes("APP_MASTER_KEY")) {
+        if (process.env.VERCEL_ENV === "production") {
+          throw new Error(
+            "Missing required APP_MASTER_KEY in production deployment environment."
+          );
+        }
+        console.warn(
+          "[Environment Warning] APP_MASTER_KEY is not set; set a 32-byte hex key before production deployment."
+        );
+      }
     }
   }
 

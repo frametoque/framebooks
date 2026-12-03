@@ -228,8 +228,11 @@ export function PosClientDisplay({
       }
     } catch {}
 
-    // Polling fallback every 3s via API for tablets running on different machines/Wi-Fi
+    // Polling fallback every 5s via API for tablets running on different machines/Wi-Fi (skipped when tab hidden)
     const interval = setInterval(async () => {
+      if (typeof document !== "undefined" && document.hidden) {
+        return;
+      }
       // If we recently received a broadcast on this machine in the last 8 seconds, don't let slow polling overwrite real-time tab sync
       if (Date.now() - lastBroadcastTimeRef.current < 8000) {
         return;
@@ -244,7 +247,7 @@ export function PosClientDisplay({
           }
         }
       } catch {}
-    }, 3000);
+    }, 5000);
 
     return () => {
       channels.forEach((bc) => {
