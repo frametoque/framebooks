@@ -1,17 +1,18 @@
 // src/app/(dashboard)/admin/actions.ts
 "use server";
 
-import sql from "@/lib/db";
+import sql, { withQueryTimeout } from "@/lib/db";
 import { requireAdmin } from "@/app/(dashboard)/admin/_lib/auth";
-import { unstable_cache, revalidateTag, revalidatePath } from "next/cache";
+import { revalidatePath } from "next/cache";
+
+const OVERVIEW_CACHE_TTL_MS = 30_000;
+const overviewMemoryCache = new Map<string, { expiresAt: number; data: any }>();
 
 /**
- * Cached database aggregator for admin overview stats.
- * Uses a 30s stale-while-revalidate window so visits to /admin respond instantly
- * without firing 10 heavy queries on every single request.
+ * Fetches admin overview stats in bounded query batches so we never saturate the
+ * production connection pool or stall inside Data Cache during serverless renders.
  */
-const fetchOverviewData = unstable_cache(
-  async (range: string = "lifetime", from?: string, to?: string) => {
+async function fetchOverviewData(range: string = "lifetime", from?: string, to?: string) {
     // Determine condition for new users & charts
     let userDateCondition = sql`TRUE`;
     let chartRevenueQuery;
@@ -79,143 +80,160 @@ const fetchOverviewData = unstable_cache(
       `;
     }
 
-    // Run ALL 11 KPI, chart, list, and MRR queries concurrently in a single parallel batch
+    // Run KPI, chart, list, and MRR queries in bounded batches of 4 to fit within max: 5 prod pool
     const [
       kpisSummaryRes,
       allMonthlyRevenueRes,
       expiringSubsRes,
       failedPaymentsRes,
+    ] = await withQueryTimeout(
+      Promise.all([
+        // 1. All core KPI counts (index-friendly filter on current month)
+        sql`
+          SELECT
+            (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL)::int as total_users,
+            (SELECT COUNT(*) FROM users WHERE ${userDateCondition} AND deleted_at IS NULL)::int as new_users,
+            (SELECT COUNT(*) FROM subscriptions WHERE status = 'active')::int as active_subs,
+            (SELECT COUNT(DISTINCT user_id) FROM payments WHERE status = 'paid')::int as paying_users,
+            (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'paid' AND created_at >= date_trunc('month', CURRENT_DATE))::int as revenue_this_month
+        `,
+        // 2. Revenue for chart
+        chartRevenueQuery,
+        // 3. Expiring subscriptions in next 7 days
+        sql`
+          SELECT s.id, s.current_period_end, t.name AS tenant_name, p.name AS plan_name, u.email AS user_email
+          FROM subscriptions s
+          LEFT JOIN tenants t ON s.tenant_id = t.id
+          LEFT JOIN plans p ON s.plan_id = p.id
+          LEFT JOIN users u ON s.user_id = u.id
+          WHERE s.status = 'active' 
+            AND s.current_period_end IS NOT NULL 
+            AND s.current_period_end >= NOW() 
+            AND s.current_period_end <= NOW() + interval '7 days'
+          ORDER BY s.current_period_end ASC
+          LIMIT 5
+        `,
+        // 4. Failed payments
+        sql`
+          SELECT p.id, p.provider_reference, p.amount, p.created_at, u.email AS user_email, t.name AS tenant_name
+          FROM payments p
+          LEFT JOIN users u ON p.user_id = u.id
+          LEFT JOIN tenants t ON p.tenant_id = t.id
+          WHERE p.status = 'failed'
+          ORDER BY p.created_at DESC
+          LIMIT 5
+        `,
+      ]),
+      "admin-overview-batch-1"
+    );
+
+    const [
       latestSignupsRes,
       latestPaymentsRes,
       pendingPaymentsListRes,
       usersByPlanRes,
+    ] = await withQueryTimeout(
+      Promise.all([
+        // 5. Latest signups
+        sql`
+          SELECT u.id, u.email, u.full_name, u.created_at, t.name AS tenant_name, COALESCE(t.plan, 'Free') AS plan
+          FROM users u
+          LEFT JOIN tenants t ON u.tenant_id = t.id
+          WHERE u.deleted_at IS NULL
+          ORDER BY u.created_at DESC
+          LIMIT 5
+        `,
+        // 6. Latest payments
+        sql`
+          SELECT p.id, p.provider_reference, p.amount, p.status, p.created_at, p.method, u.email AS user_email
+          FROM payments p
+          LEFT JOIN users u ON p.user_id = u.id
+          ORDER BY p.created_at DESC
+          LIMIT 5
+        `,
+        // 7. Pending payments needing approval
+        sql`
+          SELECT p.id, p.provider_reference, p.amount, p.method, p.receipt_url, p.created_at, u.email AS user_email, t.name AS tenant_name
+          FROM payments p
+          LEFT JOIN users u ON p.user_id = u.id
+          LEFT JOIN tenants t ON p.tenant_id = t.id
+          WHERE p.status = 'pending'
+          ORDER BY p.created_at ASC
+          LIMIT 5
+        `,
+        // 8. Users by plan
+        sql`
+          SELECT COALESCE(t.plan, 'Free') AS plan_name, COUNT(*) AS count
+          FROM tenants t
+          GROUP BY t.plan
+        `,
+      ]),
+      "admin-overview-batch-2"
+    );
+
+    const [
       paymentsByStatusRes,
       activeSubsDetailed,
       revenueByPlanRes,
       billingIntervalsRes,
-    ] = await Promise.all([
-      // 1. All core KPI counts (index-friendly filter on current month)
-      sql`
-        SELECT
-          (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL)::int as total_users,
-          (SELECT COUNT(*) FROM users WHERE ${userDateCondition} AND deleted_at IS NULL)::int as new_users,
-          (SELECT COUNT(*) FROM subscriptions WHERE status = 'active')::int as active_subs,
-          (SELECT COUNT(DISTINCT user_id) FROM payments WHERE status = 'paid')::int as paying_users,
-          (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'paid' AND created_at >= date_trunc('month', CURRENT_DATE))::int as revenue_this_month
-      `,
-      // 2. Revenue for chart
-      chartRevenueQuery,
-      // 3. Expiring subscriptions in next 7 days
-      sql`
-        SELECT s.id, s.current_period_end, t.name AS tenant_name, p.name AS plan_name, u.email AS user_email
-        FROM subscriptions s
-        LEFT JOIN tenants t ON s.tenant_id = t.id
-        LEFT JOIN plans p ON s.plan_id = p.id
-        LEFT JOIN users u ON s.user_id = u.id
-        WHERE s.status = 'active' 
-          AND s.current_period_end IS NOT NULL 
-          AND s.current_period_end >= NOW() 
-          AND s.current_period_end <= NOW() + interval '7 days'
-        ORDER BY s.current_period_end ASC
-        LIMIT 5
-      `,
-      // 4. Failed payments
-      sql`
-        SELECT p.id, p.provider_reference, p.amount, p.created_at, u.email AS user_email, t.name AS tenant_name
-        FROM payments p
-        LEFT JOIN users u ON p.user_id = u.id
-        LEFT JOIN tenants t ON p.tenant_id = t.id
-        WHERE p.status = 'failed'
-        ORDER BY p.created_at DESC
-        LIMIT 5
-      `,
-      // 5. Latest signups
-      sql`
-        SELECT u.id, u.email, u.full_name, u.created_at, t.name AS tenant_name, COALESCE(t.plan, 'Free') AS plan
-        FROM users u
-        LEFT JOIN tenants t ON u.tenant_id = t.id
-        WHERE u.deleted_at IS NULL
-        ORDER BY u.created_at DESC
-        LIMIT 5
-      `,
-      // 6. Latest payments
-      sql`
-        SELECT p.id, p.provider_reference, p.amount, p.status, p.created_at, p.method, u.email AS user_email
-        FROM payments p
-        LEFT JOIN users u ON p.user_id = u.id
-        ORDER BY p.created_at DESC
-        LIMIT 5
-      `,
-      // 7. Pending payments needing approval
-      sql`
-        SELECT p.id, p.provider_reference, p.amount, p.method, p.receipt_url, p.created_at, u.email AS user_email, t.name AS tenant_name
-        FROM payments p
-        LEFT JOIN users u ON p.user_id = u.id
-        LEFT JOIN tenants t ON p.tenant_id = t.id
-        WHERE p.status = 'pending'
-        ORDER BY p.created_at ASC
-        LIMIT 5
-      `,
-      // 8. Users by plan
-      sql`
-        SELECT COALESCE(t.plan, 'Free') AS plan_name, COUNT(*) AS count
-        FROM tenants t
-        GROUP BY t.plan
-      `,
-      // 9. Payments by status (used both for charts and pending KPI)
-      sql`
-        SELECT status, COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total
-        FROM payments
-        GROUP BY status
-      `,
-      // 10. MRR Calculation details (runs in parallel instead of sequentially)
-      sql`
-        SELECT 
-          s.id,
-          s.tenant_id,
-          t.name AS tenant_name,
-          s.source,
-          s.billing_interval,
-          p.name AS plan_name,
-          p.price_monthly,
-          p.price_yearly,
-          c.code AS coupon_code,
-          c.type AS coupon_type,
-          c.value AS coupon_value
-        FROM subscriptions s
-        LEFT JOIN tenants t ON s.tenant_id = t.id
-        LEFT JOIN plans p ON s.plan_id = p.id
-        LEFT JOIN LATERAL (
-          SELECT cp.code, cp.type, cp.value
-          FROM coupon_redemptions cr
-          JOIN coupons cp ON cr.coupon_id = cp.id
-          WHERE cr.tenant_id = s.tenant_id
-          ORDER BY cr.redeemed_at DESC
-          LIMIT 1
-        ) c ON true
-        WHERE s.status = 'active'
-      `,
-      // 11. Monthly revenue per plan (paid payments in current month grouped by tenant plan)
-      sql`
-        SELECT 
-          COALESCE(t.plan, 'Free') AS plan_name,
-          COALESCE(SUM(p.amount), 0) AS monthly_revenue,
-          COUNT(DISTINCT p.id) AS payment_count
-        FROM payments p
-        LEFT JOIN tenants t ON p.tenant_id = t.id
-        WHERE p.status = 'paid'
-          AND p.created_at >= date_trunc('month', CURRENT_DATE)
-        GROUP BY t.plan
-        ORDER BY monthly_revenue DESC
-      `,
-      // 12. Billing interval counts (active subscriptions)
-      sql`
-        SELECT billing_interval, COUNT(*) AS count
-        FROM subscriptions
-        WHERE status = 'active'
-        GROUP BY billing_interval
-      `,
-    ]);
+    ] = await withQueryTimeout(
+      Promise.all([
+        // 9. Payments by status (used both for charts and pending KPI)
+        sql`
+          SELECT status, COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total
+          FROM payments
+          GROUP BY status
+        `,
+        // 10. MRR Calculation details (runs in parallel instead of sequentially)
+        sql`
+          SELECT 
+            s.id,
+            s.tenant_id,
+            t.name AS tenant_name,
+            s.source,
+            s.billing_interval,
+            p.name AS plan_name,
+            p.price_monthly,
+            p.price_yearly,
+            c.code AS coupon_code,
+            c.type AS coupon_type,
+            c.value AS coupon_value
+          FROM subscriptions s
+          LEFT JOIN tenants t ON s.tenant_id = t.id
+          LEFT JOIN plans p ON s.plan_id = p.id
+          LEFT JOIN LATERAL (
+            SELECT cp.code, cp.type, cp.value
+            FROM coupon_redemptions cr
+            JOIN coupons cp ON cr.coupon_id = cp.id
+            WHERE cr.tenant_id = s.tenant_id
+            ORDER BY cr.redeemed_at DESC
+            LIMIT 1
+          ) c ON true
+          WHERE s.status = 'active'
+        `,
+        // 11. Monthly revenue per plan (paid payments in current month grouped by tenant plan)
+        sql`
+          SELECT 
+            COALESCE(t.plan, 'Free') AS plan_name,
+            COALESCE(SUM(p.amount), 0) AS monthly_revenue,
+            COUNT(DISTINCT p.id) AS payment_count
+          FROM payments p
+          LEFT JOIN tenants t ON p.tenant_id = t.id
+          WHERE p.status = 'paid'
+            AND p.created_at >= date_trunc('month', CURRENT_DATE)
+          GROUP BY t.plan
+          ORDER BY monthly_revenue DESC
+        `,
+        // 12. Billing interval counts (active subscriptions)
+        sql`
+          SELECT billing_interval, COUNT(*) AS count
+          FROM subscriptions
+          WHERE status = 'active'
+          GROUP BY billing_interval
+        `,
+      ]),
+      "admin-overview-batch-3"
+    );
 
     // MRR Calculation (factoring in discounts, coupons, and complimentary subscriptions)
     let mrr = 0;
@@ -368,23 +386,25 @@ const fetchOverviewData = unstable_cache(
       },
       mrrBreakdown,
     };
-  },
-  ["admin-overview-stats-v2"],
-  {
-    revalidate: 30, // 30-second stale-while-revalidate cache
-    tags: ["admin-overview-stats"],
-  }
-);
+}
 
 export async function getOverviewStats(range: string = "lifetime", from?: string, to?: string) {
   await requireAdmin("view_overview");
-  return fetchOverviewData(range, from, to);
+  const cacheKey = `${range}:${from || ""}:${to || ""}`;
+  const cached = overviewMemoryCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+  const data = await fetchOverviewData(range, from, to);
+  if (overviewMemoryCache.size >= 20) {
+    overviewMemoryCache.clear();
+  }
+  overviewMemoryCache.set(cacheKey, { expiresAt: Date.now() + OVERVIEW_CACHE_TTL_MS, data });
+  return data;
 }
 
 export async function revalidateOverviewStats() {
   await requireAdmin("view_overview");
-  try {
-    (revalidateTag as any)("admin-overview-stats");
-  } catch {}
+  overviewMemoryCache.clear();
   revalidatePath("/admin");
 }

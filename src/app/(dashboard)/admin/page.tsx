@@ -24,10 +24,9 @@ export default async function AdminDashboardPage({
   const from = resolvedParams.from || (range === "custom" ? defaultFrom : undefined);
   const to = resolvedParams.to || (range === "custom" ? defaultTo : undefined);
 
-  const [overviewData, analyticsData] = await Promise.all([
-    getOverviewStats(range, from, to),
-    getPlatformAnalytics(),
-  ]);
+  // Run sequentially to keep concurrent DB queries within the production pool limit
+  const overviewData = await getOverviewStats(range, from, to);
+  const analyticsData = await getPlatformAnalytics();
 
   return (
     <div className="space-y-6">

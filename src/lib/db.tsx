@@ -25,6 +25,8 @@ const sql =
     max: process.env.NODE_ENV === "production" ? 5 : 20,
     connect_timeout: 15,
     idle_timeout: 20,
+    max_lifetime: 60 * 5,
+    keep_alive: 30,
     onnotice: () => {},
   });
 
@@ -37,5 +39,29 @@ export const cachedQuery = async <T,>(
 ): Promise<T> => {
   return unstable_cache(queryFn, tags, { tags, revalidate })();
 };
+
+/**
+ * Bounds a database query or batch with an explicit timeout so a stalled socket
+ * never hangs a serverless invocation indefinitely.
+ */
+export async function withQueryTimeout<T>(
+  promise: Promise<T>,
+  label: string,
+  timeoutMs: number = 15000
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`[DB Timeout] ${label} exceeded ${timeoutMs}ms`));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 export default sql;
