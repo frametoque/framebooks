@@ -1183,14 +1183,14 @@ test("POS Admin Access Wallet Pass Specifications", async (t) => {
   });
 
   await t.test("Google Wallet Generic Object payload contains all required admin & business fields without PIN and Status", () => {
-    const mockMember = { id: 42, full_name: "Nelitha Priyawansha", email: "itsnelitha@gmail.com", role: "Super Admin" };
-    const mockTenant = { id: 7, name: "Frametoque Digital Media", logo_url: "/logos/ft/logo.png" };
+    const mockMember = { id: 42, full_name: "Alex Perera", email: "cashier@example.com", role: "Super Admin" };
+    const mockTenant = { id: 7, name: "Sample Retail Store", logo_url: "/logos/ft/logo.png" };
     const mockCode = "781290";
 
-    const objectId = `3388000000023087934.pos_admin_${mockTenant.id}_${mockMember.id}`;
+    const objectId = `3388000000000000000.pos_admin_${mockTenant.id}_${mockMember.id}`;
     const barcode = { type: "QR_CODE", value: `POS_MGR:${mockCode}`, alternateText: "POS Access Pass" };
 
-    assert.equal(objectId, "3388000000023087934.pos_admin_7_42");
+    assert.equal(objectId, "3388000000000000000.pos_admin_7_42");
     assert.equal(barcode.value, "POS_MGR:781290");
     assert.equal(barcode.alternateText, "POS Access Pass");
   });
@@ -1198,17 +1198,17 @@ test("POS Admin Access Wallet Pass Specifications", async (t) => {
   await t.test("Apple Wallet generic pass fields map admin name, email, and business without PIN and Status", () => {
     const fields = {
       header: { key: "role", label: "AUTHORIZATION", value: "SUPER ADMIN" },
-      primary: { key: "admin_name", label: "ADMINISTRATOR", value: "Nelitha Priyawansha" },
+      primary: { key: "admin_name", label: "ADMINISTRATOR", value: "Alex Perera" },
       secondary: [
-        { key: "business", label: "BUSINESS", value: "Frametoque Digital Media" },
-        { key: "email", label: "EMAIL", value: "itsnelitha@gmail.com" },
+        { key: "business", label: "BUSINESS", value: "Sample Retail Store" },
+        { key: "email", label: "EMAIL", value: "cashier@example.com" },
       ],
     };
 
     assert.equal(fields.header.value, "SUPER ADMIN");
-    assert.equal(fields.primary.value, "Nelitha Priyawansha");
-    assert.equal(fields.secondary[0].value, "Frametoque Digital Media");
-    assert.equal(fields.secondary[1].value, "itsnelitha@gmail.com");
+    assert.equal(fields.primary.value, "Alex Perera");
+    assert.equal(fields.secondary[0].value, "Sample Retail Store");
+    assert.equal(fields.secondary[1].value, "cashier@example.com");
   });
 });
 

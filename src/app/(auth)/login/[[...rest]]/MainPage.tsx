@@ -4,13 +4,10 @@ import { useState, useEffect } from "react";
 import { signIn, useSession } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import Image from "next/image";
 import { FcGoogle } from "react-icons/fc";
 
-const protectImage = (e: any) => e.preventDefault();
-
 export default function CustomLogin() {
-  const { data: session, status } = useSession();
+  const { status } = useSession();
   const router = useRouter();
   const searchParams = useSearchParams();
 

@@ -153,6 +153,7 @@ describe("Security Hardening: Magic-Byte Uploads, IPv6 SSRF & Token Expiry", () 
 
     const devId = createSignedDeviceId();
     assert.equal(extractVerifiedDeviceId(devId), devId);
-    assert.equal(extractVerifiedDeviceId(`${devId.slice(0, -1)}x`), null);
+    const tamperedDevId = devId.endsWith("x") ? `${devId.slice(0, -1)}y` : `${devId.slice(0, -1)}x`;
+    assert.equal(extractVerifiedDeviceId(tamperedDevId), null);
   });
 });

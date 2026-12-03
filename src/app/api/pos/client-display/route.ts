@@ -141,8 +141,9 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.json({ success: true, state });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    console.error("[/api/pos/client-display GET]", err);
+    return NextResponse.json({ error: "Failed to load display state" }, { status: 500 });
   }
 }
 
@@ -185,7 +186,8 @@ export async function POST(req: NextRequest) {
 
     saveServerDisplayState(body as PosClientDisplayState);
     return NextResponse.json({ success: true });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    console.error("[/api/pos/client-display POST]", err);
+    return NextResponse.json({ error: "Failed to update display state" }, { status: 500 });
   }
 }

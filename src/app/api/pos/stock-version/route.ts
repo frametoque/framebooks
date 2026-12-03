@@ -32,7 +32,8 @@ export async function GET(req: NextRequest) {
       version: Number(movementRows[0]?.max_id || 0),
       timestamp: new Date(movementRows[0]?.last_at).getTime(),
     });
-  } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+  } catch (err) {
+    console.error("[/api/pos/stock-version]", err);
+    return NextResponse.json({ success: false, error: "Failed to check stock version" }, { status: 500 });
   }
 }

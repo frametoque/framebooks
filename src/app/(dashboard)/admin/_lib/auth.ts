@@ -1,6 +1,4 @@
 import { cache } from "react";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import sql from "@/lib/db";
 import { redirect, notFound } from "next/navigation";
 import { headers, cookies } from "next/headers";
