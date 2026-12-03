@@ -15,23 +15,23 @@ export async function getInventoryItems() {
   if (!inventoryColumnsChecked) {
     inventoryColumnsChecked = true;
     try {
-      await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS purchase_invoice_url TEXT`;
-      await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS warranty_letter_url TEXT`;
-      await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS expense_id INTEGER`;
-      await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS tenant_id INTEGER`;
-      await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS is_asset BOOLEAN DEFAULT FALSE`;
-      await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS location VARCHAR(150)`;
-      await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS assigned_to VARCHAR(150)`;
-      await sql`UPDATE admin_inventory SET tenant_id = ${tenantId} WHERE tenant_id IS NULL`.catch(() => {});
+      await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS purchase_invoice_url TEXT`;
+      await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS warranty_letter_url TEXT`;
+      await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS expense_id INTEGER`;
+      await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS tenant_id INTEGER`;
+      await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS is_asset BOOLEAN DEFAULT FALSE`;
+      await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS location VARCHAR(150)`;
+      await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS assigned_to VARCHAR(150)`;
+      await sql`UPDATE inventory SET tenant_id = ${tenantId} WHERE tenant_id IS NULL`.catch(() => {});
       // Ensure any item created with warranty document or linked expense is marked as an internal asset
       await sql`
-        UPDATE admin_inventory 
+        UPDATE inventory 
         SET is_asset = TRUE 
         WHERE is_asset IS NULL 
           AND ((warranty_letter_url IS NOT NULL AND warranty_letter_url != '') OR expense_id IS NOT NULL)
       `.catch(() => {});
     } catch (e) {
-      console.error("Failed to add columns to admin_inventory", e);
+      console.error("Failed to add columns to inventory", e);
     }
   }
 
@@ -41,8 +41,8 @@ export async function getInventoryItems() {
            e.amount as expense_amount, 
            e.receipt_url as expense_receipt_url,
            e.category as expense_category
-    FROM admin_inventory i
-    LEFT JOIN admin_expenses e ON e.id::text = i.expense_id::text AND e.tenant_id::text = ${String(tenantId)}
+    FROM inventory i
+    LEFT JOIN expenses e ON e.id::text = i.expense_id::text AND e.tenant_id::text = ${String(tenantId)}
     WHERE (i.tenant_id::text = ${String(tenantId)} OR i.tenant_id IS NULL)
       AND i.is_asset = TRUE
     ORDER BY i.purchase_date DESC NULLS LAST, i.created_at DESC
@@ -55,7 +55,7 @@ export async function getInventoryItem(id: string) {
   if (!tenantId) return null;
 
   const items = await sql`
-    SELECT * FROM admin_inventory
+    SELECT * FROM inventory
     WHERE id::text = ${String(id)} AND tenant_id::text = ${String(tenantId)}
   `;
   return items[0];
@@ -67,7 +67,7 @@ export async function getExpensesForLinking() {
 
   const rows = await sql`
     SELECT id, description, amount, date, receipt_url, category
-    FROM admin_expenses
+    FROM expenses
     WHERE tenant_id = ${tenantId}
     ORDER BY date DESC
     LIMIT 200
@@ -99,7 +99,7 @@ export async function createInventoryItem(data: any) {
   const unit = data.unit || 'pcs';
 
   const result = await sql`
-    INSERT INTO admin_inventory (
+    INSERT INTO inventory (
       item_name, category, serial_number, quantity, status, purchase_date, purchase_price,
       cost_price, selling_price, sku, barcode, unit, location, assigned_to,
       notes, warranty_letter_url, expense_id, tenant_id, is_asset, created_at, updated_at
@@ -133,7 +133,7 @@ export async function updateInventoryItem(id: string, data: any) {
   const assignedTo = data.assigned_to !== undefined ? (data.assigned_to?.trim() || null) : undefined;
 
   await sql`
-    UPDATE admin_inventory SET
+    UPDATE inventory SET
       item_name = ${data.item_name},
       category = ${data.category},
       serial_number = ${data.serial_number || null},
@@ -165,7 +165,7 @@ export async function deleteInventoryItem(id: string, itemName: string) {
 
   const tenantId = await getTenantId();
 
-  await sql`DELETE FROM admin_inventory WHERE id::text = ${String(id)} AND tenant_id::text = ${String(tenantId)}`;
+  await sql`DELETE FROM inventory WHERE id::text = ${String(id)} AND tenant_id::text = ${String(tenantId)}`;
   await logSystemAction(`Deleted business asset: "${itemName}" (ID: ${id})`);
   revalidatePath("/user/assets");
   revalidatePath("/assets");
@@ -179,7 +179,7 @@ export async function convertItemTypeAction(id: string, toAsset: boolean) {
   if (!tenantId) throw new Error("Tenant required");
 
   await sql`
-    UPDATE admin_inventory
+    UPDATE inventory
     SET is_asset = ${toAsset},
         updated_at = NOW()
     WHERE id::text = ${String(id)} AND tenant_id::text = ${String(tenantId)}

@@ -30,18 +30,27 @@ interface Snowflake {
   alpha: number;
 }
 
-export function ChristmasSnowfall() {
+interface ChristmasSnowfallProps {
+  tone?: "auto" | "light" | "dark";
+  className?: string;
+}
+
+export function ChristmasSnowfall({
+  tone = "auto",
+  className = "z-0",
+}: ChristmasSnowfallProps = {}) {
   const { resolvedTheme, theme } = useTheme();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [enabled, setEnabled] = useState<boolean>(() => {
-    return isChristmasSeason() && isSeasonalEffectsAllowed();
-  });
+  const [enabled, setEnabled] = useState<boolean>(false);
 
   useEffect(() => {
     const checkState = () => {
+      const reducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const inSeason = isChristmasSeason();
       const userAllowed = isSeasonalEffectsAllowed();
-      setEnabled(inSeason && userAllowed);
+      setEnabled(!reducedMotion && inSeason && userAllowed);
     };
 
     checkState();
@@ -57,9 +66,11 @@ export function ChristmasSnowfall() {
 
     window.addEventListener("seasonal-effects:change", handleToggle);
     window.addEventListener("storage", checkState);
+    document.addEventListener("visibilitychange", checkState);
     return () => {
       window.removeEventListener("seasonal-effects:change", handleToggle);
       window.removeEventListener("storage", checkState);
+      document.removeEventListener("visibilitychange", checkState);
     };
   }, []);
 
@@ -76,7 +87,8 @@ export function ChristmasSnowfall() {
     let width = (canvas.width = window.innerWidth);
     let height = (canvas.height = window.innerHeight);
 
-    const isDark = (resolvedTheme || theme) === "dark";
+    const isDark =
+      tone === "dark" ? true : tone === "light" ? false : (resolvedTheme || theme) === "dark";
 
     // Generate balanced snowflake particles
     const count = Math.min(50, Math.max(25, Math.floor(width / 35)));
@@ -147,7 +159,7 @@ export function ChristmasSnowfall() {
       cancelAnimationFrame(animationId);
       window.removeEventListener("resize", handleResize);
     };
-  }, [enabled, resolvedTheme, theme]);
+  }, [enabled, resolvedTheme, theme, tone]);
 
   if (!enabled) return null;
 
@@ -155,7 +167,7 @@ export function ChristmasSnowfall() {
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-0 h-full w-full select-none"
+      className={`pointer-events-none fixed inset-0 h-full w-full select-none ${className}`}
     />
   );
 }

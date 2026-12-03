@@ -26,7 +26,7 @@ async function verifyAdminJwtSignature(token: string): Promise<any | null> {
     while (payloadStr.length % 4) payloadStr += "=";
     const payload = JSON.parse(atob(payloadStr));
     const now = Math.floor(Date.now() / 1000);
-    if (payload.id && payload.exp && payload.exp > now) {
+    if (payload.id && payload.exp && payload.exp > now && payload.purpose !== "admin_2fa") {
       return payload;
     }
     return null;
@@ -35,14 +35,20 @@ async function verifyAdminJwtSignature(token: string): Promise<any | null> {
   }
 }
 
-export default async function middleware(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set("x-pathname", pathname);
 
-  // Freely allow admin login page and logout endpoint
-  if (pathname.startsWith("/admin/login") || pathname === "/api/admin/auth/logout") {
+  // Freely allow admin login page and auth endpoints
+  if (
+    pathname.startsWith("/admin/login") ||
+    pathname === "/api/admin/auth/login" ||
+    pathname === "/api/admin/auth/logout" ||
+    pathname === "/api/admin/auth/2fa/verify" ||
+    pathname === "/api/admin/auth/2fa/cancel"
+  ) {
     return NextResponse.next({
       request: {
         headers: requestHeaders,
@@ -127,9 +133,12 @@ export default async function middleware(req: NextRequest) {
   });
 }
 
+export default proxy;
+
 export const config = {
   matcher: [
     "/user/:path*",
+    "/admin",
     "/admin/:path*",
     "/api/admin/:path*",
     "/pos",

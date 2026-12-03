@@ -26,7 +26,7 @@ export async function GET(request: Request) {
         company,
         website,
         address
-      FROM admin_users
+      FROM users
       WHERE id = ${dbUserId} OR LOWER(email) = ${sessionEmail}
       LIMIT 1
     `;
@@ -40,7 +40,7 @@ export async function GET(request: Request) {
           company,
           website,
           address
-        FROM admin_clients
+        FROM clients
         WHERE LOWER(email) = LOWER(${sessionEmail})
         LIMIT 1
       `;

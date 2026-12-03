@@ -47,7 +47,9 @@ export function DashboardClient({
 }) {
   const router = useRouter();
 
-  const { kpis: overviewKpis, charts, lists } = overviewData;
+  const { kpis: overviewKpis, charts, lists, mrrBreakdown = [] } = overviewData;
+  const payingMrrBreakdown = mrrBreakdown.filter((item: any) => item.finalMrr > 0);
+  const payingWorkspaceCount = payingMrrBreakdown.length;
   const {
     kpis: analyticsKpis,
     billingIntervals,
@@ -160,6 +162,75 @@ export function DashboardClient({
           label="Monthly run rate (MRR)"
           value={overviewKpis.mrr}
           unit="LKR"
+          hoverContent={
+            <div className="space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/60">
+                <p className="font-bold text-foreground">MRR by Workspace</p>
+                <span className="px-2 py-0.5 rounded-full bg-brand-500/15 text-brand-700 dark:text-brand-400 text-[10px] font-bold shrink-0">
+                  {payingWorkspaceCount} paying
+                </span>
+              </div>
+
+              {payingMrrBreakdown.length === 0 ? (
+                <p className="text-muted-foreground text-center py-4">
+                  No paying workspaces contributing to MRR.
+                </p>
+              ) : (
+                <div className="max-h-64 overflow-y-auto divide-y divide-border/50 pr-1 space-y-1">
+                  {payingMrrBreakdown.map((item: any) => {
+                    const isYearly = item.billingInterval === "yearly";
+                    const hasCoupon =
+                      item.couponValue > 0 &&
+                      (item.couponType === "percent" || item.couponType === "fixed");
+
+                    return (
+                      <div
+                        key={item.subscriptionId}
+                        className="py-2 first:pt-0 last:pb-0 flex items-start justify-between gap-3"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <Link
+                            href={`/admin/businesses/${item.tenantId}`}
+                            className="font-semibold text-foreground hover:text-brand-500 transition-colors truncate block"
+                          >
+                            {item.tenantName}
+                          </Link>
+                          <div className="text-[11px] text-muted-foreground mt-0.5 space-y-0.5">
+                            <p className="truncate">
+                              {item.planName} · {isYearly ? "Yearly" : "Monthly"}
+                              {isYearly && item.yearlyPrice > 0
+                                ? ` (${item.yearlyPrice.toLocaleString()} ÷ 12 = ${item.baseMonthlyPrice.toLocaleString()})`
+                                : ""}
+                            </p>
+                            {hasCoupon ? (
+                              <p className="text-amber-600 dark:text-amber-400 font-medium">
+                                {item.baseMonthlyPrice.toLocaleString()} −{" "}
+                                {item.couponType === "percent"
+                                  ? `${item.couponValue}%`
+                                  : `${item.couponValue.toLocaleString()} LKR`}
+                                {item.couponCode ? ` (${item.couponCode})` : ""}
+                              </p>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <span className="font-bold tabular-nums shrink-0 text-emerald-600 dark:text-emerald-400">
+                          {item.finalMrr.toLocaleString()} LKR
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-border/60 flex items-center justify-between font-bold text-foreground">
+                <span>Total MRR</span>
+                <span className="tabular-nums">
+                  {Number(overviewKpis.mrr || 0).toLocaleString()} LKR
+                </span>
+              </div>
+            </div>
+          }
         />
 
         <AdminStatCard

@@ -56,7 +56,7 @@ export async function enqueueWooStockPush(
       m.inventory_id, m.woo_product_id, m.woo_variation_id, m.woo_sku,
       i.item_name, i.selling_price
     FROM woocommerce_product_mappings m
-    JOIN admin_inventory i ON i.id::text = m.inventory_id::text
+    JOIN inventory i ON i.id::text = m.inventory_id::text
     WHERE m.tenant_id::text = ${String(tenantId)}
       AND m.inventory_id = ANY(${inventoryIds})
   `;
@@ -316,7 +316,7 @@ export async function pushAllMappedInventory(
       m.inventory_id, m.woo_product_id, m.woo_variation_id, m.woo_sku,
       i.item_name, i.quantity, i.selling_price
     FROM woocommerce_product_mappings m
-    JOIN admin_inventory i ON i.id = m.inventory_id
+    JOIN inventory i ON i.id = m.inventory_id
     WHERE m.tenant_id = ${tenantId}
   `;
 

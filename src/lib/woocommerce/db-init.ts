@@ -34,7 +34,7 @@ export async function ensureWooCommerceSchema() {
       CREATE TABLE IF NOT EXISTS woocommerce_product_mappings (
         id SERIAL PRIMARY KEY,
         tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-        inventory_id INTEGER NOT NULL REFERENCES admin_inventory(id) ON DELETE CASCADE,
+        inventory_id INTEGER NOT NULL REFERENCES inventory(id) ON DELETE CASCADE,
         woo_product_id BIGINT NOT NULL,
         woo_variation_id BIGINT DEFAULT 0,
         woo_sku VARCHAR(100),

@@ -147,9 +147,9 @@ export async function completeOnboarding(formData: FormData) {
       `.catch(() => {});
     }
 
-    // Check if user already exists in admin_users
+    // Check if user already exists in users
     const existing = await sql`
-      SELECT id FROM admin_users 
+      SELECT id FROM users 
       WHERE id = ${Number(userId) || 0} OR (email IS NOT NULL AND LOWER(email) = ${email})
       LIMIT 1
     `;
@@ -157,7 +157,7 @@ export async function completeOnboarding(formData: FormData) {
     let dbUserId: number;
     if (existing.length > 0) {
       const updated = await sql`
-        UPDATE admin_users 
+        UPDATE users 
         SET tenant_id = ${tenantId}, role = 'owner', full_name = COALESCE(full_name, ${fullName}), last_login_at = NOW()
         WHERE id = ${existing[0].id}
         RETURNING id
@@ -165,7 +165,7 @@ export async function completeOnboarding(formData: FormData) {
       dbUserId = updated[0].id;
     } else {
       const inserted = await sql`
-        INSERT INTO admin_users (email, full_name, tenant_id, role, last_login_at)
+        INSERT INTO users (email, full_name, tenant_id, role, last_login_at)
         VALUES (${email}, ${fullName}, ${tenantId}, 'owner', NOW())
         ON CONFLICT (email) DO UPDATE SET tenant_id = EXCLUDED.tenant_id, role = 'owner', last_login_at = NOW()
         RETURNING id
@@ -322,7 +322,7 @@ export async function initiateOnboardingCheckoutAction(params: {
     const numId = Number(userId) || 0;
 
     const userRows = await sql`
-      SELECT id, full_name, tenant_id FROM admin_users 
+      SELECT id, full_name, tenant_id FROM users 
       WHERE (id = ${numId} AND ${numId} > 0) OR (email IS NOT NULL AND LOWER(email) = ${email})
       LIMIT 1
     `;
@@ -444,7 +444,7 @@ export async function switchToFreePlanAction() {
     const numId = Number(userId) || 0;
 
     const userRows = await sql`
-      SELECT tenant_id FROM admin_users 
+      SELECT tenant_id FROM users 
       WHERE (id = ${numId} AND ${numId} > 0) OR (email IS NOT NULL AND LOWER(email) = ${email})
       LIMIT 1
     `;

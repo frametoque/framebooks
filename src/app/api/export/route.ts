@@ -22,9 +22,9 @@ export async function GET(req: Request) {
     const { tenantId, sql } = context;
 
     // Fetch data for export
-    const invoices = await sql`SELECT invoice_number, customer_name, amount, status, due_date FROM admin_invoices WHERE tenant_id = ${tenantId}`;
-    const expenses = await sql`SELECT category, amount, date, description FROM admin_expenses WHERE tenant_id = ${tenantId}`;
-    const incomes = await sql`SELECT source, amount, date, description FROM admin_incomes WHERE tenant_id = ${tenantId}`;
+    const invoices = await sql`SELECT invoice_number, customer_name, amount, status, due_date FROM invoices WHERE tenant_id = ${tenantId}`;
+    const expenses = await sql`SELECT category, amount, date, description FROM expenses WHERE tenant_id = ${tenantId}`;
+    const incomes = await sql`SELECT source, amount, date, description FROM incomes WHERE tenant_id = ${tenantId}`;
 
     // Create a CSV string with formula injection protection
     let csv = "--- INVOICES ---\n";

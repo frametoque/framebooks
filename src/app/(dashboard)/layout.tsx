@@ -10,6 +10,8 @@ import { redirect } from "next/navigation";
 import sql from "@/lib/db";
 import { generateTenantThemeCss, DEFAULT_ACCENT_HEX, resolvePaletteId } from "@/lib/theme/accent";
 import { isCashierOnlyUser } from "@/app/(dashboard)/user/actions/rbac";
+import { getMaintenanceAccessStatus } from "@/lib/maintenance";
+import { MaintenanceScreen } from "@/components/MaintenanceScreen";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +28,7 @@ export async function generateMetadata(): Promise<Metadata> {
     try {
       const userRows = await sql`
         SELECT t.name as tenant_name
-        FROM admin_users u
+        FROM users u
         JOIN tenants t ON u.tenant_id = t.id
         WHERE LOWER(u.email) = ${session.user.email.toLowerCase()}
         LIMIT 1
@@ -48,7 +50,7 @@ const getCachedUserAccent = cache(async (email: string) => {
   try {
     const userRows = await sql`
       SELECT t.accent_color
-      FROM admin_users u
+      FROM users u
       JOIN tenants t ON u.tenant_id = t.id
       WHERE LOWER(u.email) = ${email.toLowerCase()}
       LIMIT 1
@@ -85,11 +87,17 @@ export default async function DashboardRootLayout({
       redirect("/login");
     }
 
+    // Gate non-allowlisted user workspaces before running tenant or page DB queries
+    const maintenance = await getMaintenanceAccessStatus(userSession);
+    if (maintenance.active && !maintenance.allowed) {
+      return <MaintenanceScreen message={maintenance.message} />;
+    }
+
     // Enforce that user has a valid, linked business setup
     const email = userSession.user.email?.toLowerCase();
     const userRows = await sql`
       SELECT u.tenant_id, u.role, t.id as active_tenant_id, t.payment_status
-      FROM admin_users u
+      FROM users u
       LEFT JOIN tenants t ON u.tenant_id = t.id
       WHERE LOWER(u.email) = ${email}
       LIMIT 1

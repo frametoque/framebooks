@@ -18,10 +18,10 @@ export const getTenantId = cache(async function getTenantId() {
   const numId = Number(userId) || 0;
   const safeId = (numId > 0 && numId < 2147483647) ? numId : 0;
 
-  // Query active tenant_id directly from admin_users so workspace switching reflects immediately
+  // Query active tenant_id directly from users so workspace switching reflects immediately
   const userRows = safeId > 0
-    ? await sql`SELECT tenant_id FROM admin_users WHERE id = ${safeId} LIMIT 1`
-    : await sql`SELECT tenant_id FROM admin_users WHERE email IS NOT NULL AND LOWER(email) = ${email || ''} LIMIT 1`;
+    ? await sql`SELECT tenant_id FROM users WHERE id = ${safeId} LIMIT 1`
+    : await sql`SELECT tenant_id FROM users WHERE email IS NOT NULL AND LOWER(email) = ${email || ''} LIMIT 1`;
 
   if (userRows && userRows.length > 0 && userRows[0].tenant_id) {
     return String(userRows[0].tenant_id);
@@ -100,13 +100,13 @@ async function _getDashboardData(tenantId: string, start: string, end: string) {
     WITH
     range_inc AS (
       SELECT COALESCE(SUM(amount), 0) as total
-      FROM admin_incomes
+      FROM incomes
       WHERE tenant_id = ${tenantId}
         AND date >= ${start}::date AND date <= ${end}::date
     ),
     range_exp AS (
       SELECT COALESCE(SUM(amount), 0) as total
-      FROM admin_expenses
+      FROM expenses
       WHERE tenant_id = ${tenantId}
         AND date >= ${start}::date AND date <= ${end}::date
     ),
@@ -117,7 +117,7 @@ async function _getDashboardData(tenantId: string, start: string, end: string) {
         COALESCE(SUM(CASE WHEN date >= date_trunc('month', current_date - interval '1 month') AND date < date_trunc('month', current_date) THEN amount ELSE 0 END), 0) as last_month,
         COALESCE(SUM(CASE WHEN EXTRACT(YEAR FROM date) = EXTRACT(YEAR FROM current_date) THEN amount ELSE 0 END), 0) as current_year,
         COALESCE(SUM(CASE WHEN EXTRACT(YEAR FROM date) = EXTRACT(YEAR FROM current_date) - 1 THEN amount ELSE 0 END), 0) as previous_year
-      FROM admin_incomes
+      FROM incomes
       WHERE tenant_id = ${tenantId}
     ),
     exp_sum AS (
@@ -127,7 +127,7 @@ async function _getDashboardData(tenantId: string, start: string, end: string) {
         COALESCE(SUM(CASE WHEN date >= date_trunc('month', current_date - interval '1 month') AND date < date_trunc('month', current_date) THEN amount ELSE 0 END), 0) as last_month,
         COALESCE(SUM(CASE WHEN EXTRACT(YEAR FROM date) = EXTRACT(YEAR FROM current_date) THEN amount ELSE 0 END), 0) as current_year,
         COALESCE(SUM(CASE WHEN EXTRACT(YEAR FROM date) = EXTRACT(YEAR FROM current_date) - 1 THEN amount ELSE 0 END), 0) as previous_year
-      FROM admin_expenses
+      FROM expenses
       WHERE tenant_id = ${tenantId}
     ),
     inv_aging AS (
@@ -147,9 +147,9 @@ async function _getDashboardData(tenantId: string, start: string, end: string) {
         SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END) as income,
         SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) as expenses
       FROM (
-        SELECT date, amount, 'income' as type FROM admin_incomes WHERE tenant_id = ${tenantId}
+        SELECT date, amount, 'income' as type FROM incomes WHERE tenant_id = ${tenantId}
         UNION ALL
-        SELECT date, amount, 'expense' as type FROM admin_expenses WHERE tenant_id = ${tenantId}
+        SELECT date, amount, 'expense' as type FROM expenses WHERE tenant_id = ${tenantId}
       ) as combined
       GROUP BY TO_CHAR(date, 'Mon'), EXTRACT(MONTH FROM date), EXTRACT(YEAR FROM date)
       ORDER BY EXTRACT(YEAR FROM date), EXTRACT(MONTH FROM date)
@@ -168,13 +168,13 @@ async function _getDashboardData(tenantId: string, start: string, end: string) {
         ORDER BY date DESC, created_at DESC
         LIMIT 4
       ) i
-      LEFT JOIN admin_clients c ON c.id = i.client_id AND c.tenant_id = ${tenantId}
-      LEFT JOIN admin_clients ce ON i.client_id IS NULL AND i.user_email IS NOT NULL AND LOWER(ce.email) = LOWER(i.user_email) AND ce.tenant_id = ${tenantId}
+      LEFT JOIN clients c ON c.id = i.client_id AND c.tenant_id = ${tenantId}
+      LEFT JOIN clients ce ON i.client_id IS NULL AND i.user_email IS NOT NULL AND LOWER(ce.email) = LOWER(i.user_email) AND ce.tenant_id = ${tenantId}
     ),
     recent_quot AS (
       SELECT q.id, COALESCE(q.description, 'Untitled') as project, COALESCE(c.full_name, 'Unknown') as client, q.amount as amount, q.status
-      FROM admin_quotations q
-      LEFT JOIN admin_clients c ON q.client_id = c.id AND c.tenant_id = ${tenantId}
+      FROM quotations q
+      LEFT JOIN clients c ON q.client_id = c.id AND c.tenant_id = ${tenantId}
       WHERE q.tenant_id = ${tenantId}
       ORDER BY q.date DESC, q.created_at DESC
       LIMIT 4
@@ -193,7 +193,7 @@ async function _getDashboardData(tenantId: string, start: string, end: string) {
             null as pos_order_number,
             null as pos_status,
             false as is_negative
-          FROM admin_incomes inc
+          FROM incomes inc
           WHERE inc.tenant_id = ${tenantId}
             AND inc.category != 'POS' 
             AND inc.description NOT ILIKE 'POS Sale%'
@@ -217,7 +217,7 @@ async function _getDashboardData(tenantId: string, start: string, end: string) {
             null as pos_order_number,
             null as pos_status,
             true as is_negative
-          FROM admin_expenses exp
+          FROM expenses exp
           WHERE exp.tenant_id = ${tenantId}
           ORDER BY exp.date DESC, exp.created_at DESC 
           LIMIT 8
@@ -266,7 +266,7 @@ async function _getDashboardData(tenantId: string, start: string, end: string) {
       SELECT 
         COALESCE(NULLIF(INITCAP(LOWER(TRIM(category))), ''), 'Other') as name, 
         SUM(amount) as value
-      FROM admin_expenses
+      FROM expenses
       WHERE tenant_id = ${tenantId} AND date >= ${start}::date AND date <= ${end}::date
       GROUP BY COALESCE(NULLIF(INITCAP(LOWER(TRIM(category))), ''), 'Other')
       ORDER BY value DESC
@@ -275,21 +275,21 @@ async function _getDashboardData(tenantId: string, start: string, end: string) {
       SELECT 
         COALESCE(NULLIF(INITCAP(LOWER(TRIM(category))), ''), 'Other') as name, 
         SUM(amount) as value
-      FROM admin_incomes
+      FROM incomes
       WHERE tenant_id = ${tenantId} AND date >= ${start}::date AND date <= ${end}::date
       GROUP BY COALESCE(NULLIF(INITCAP(LOWER(TRIM(category))), ''), 'Other')
       ORDER BY value DESC
     ),
     clients_cnt AS (
-      SELECT COUNT(*) as count FROM admin_clients WHERE tenant_id = ${tenantId}
+      SELECT COUNT(*) as count FROM clients WHERE tenant_id = ${tenantId}
     ),
     unpaid_clients AS (
       SELECT 
         COALESCE(c.full_name, ce.full_name, i.user_email, 'Client') as client_name,
         SUM(COALESCE(i.total_due, i.total)) as amount
       FROM invoices i
-      LEFT JOIN admin_clients c ON c.id = i.client_id AND c.tenant_id = ${tenantId}
-      LEFT JOIN admin_clients ce ON i.client_id IS NULL AND i.user_email IS NOT NULL AND LOWER(ce.email) = LOWER(i.user_email) AND ce.tenant_id = ${tenantId}
+      LEFT JOIN clients c ON c.id = i.client_id AND c.tenant_id = ${tenantId}
+      LEFT JOIN clients ce ON i.client_id IS NULL AND i.user_email IS NOT NULL AND LOWER(ce.email) = LOWER(i.user_email) AND ce.tenant_id = ${tenantId}
       WHERE i.tenant_id = ${tenantId} AND LOWER(i.payment_status) IN ('unpaid', 'pending', 'partially paid')
       GROUP BY COALESCE(c.full_name, ce.full_name, i.user_email, 'Client')
       ORDER BY amount DESC
@@ -305,25 +305,25 @@ async function _getDashboardData(tenantId: string, start: string, end: string) {
       FROM accounts a
       LEFT JOIN (
         SELECT account_id, SUM(amount) as total 
-        FROM admin_incomes 
+        FROM incomes 
         WHERE tenant_id = ${tenantId} AND account_id IS NOT NULL
         GROUP BY account_id
       ) inc ON inc.account_id = a.id
       LEFT JOIN (
         SELECT account_id, SUM(amount) as total 
-        FROM admin_expenses 
+        FROM expenses 
         WHERE tenant_id = ${tenantId} AND account_id IS NOT NULL
         GROUP BY account_id
       ) exp ON exp.account_id = a.id
       LEFT JOIN (
         SELECT destination_account_id as account_id, SUM(amount) as total 
-        FROM admin_transfers 
+        FROM transfers 
         WHERE tenant_id = ${tenantId} AND destination_account_id IS NOT NULL
         GROUP BY destination_account_id
       ) tr_in ON tr_in.account_id = a.id
       LEFT JOIN (
         SELECT source_account_id as account_id, SUM(amount) as total 
-        FROM admin_transfers 
+        FROM transfers 
         WHERE tenant_id = ${tenantId} AND source_account_id IS NOT NULL
         GROUP BY source_account_id
       ) tr_out ON tr_out.account_id = a.id
@@ -333,10 +333,10 @@ async function _getDashboardData(tenantId: string, start: string, end: string) {
       SELECT 
         COALESCE(c.full_name, inv_c.full_name) as name,
         SUM(i.amount) as value
-      FROM admin_incomes i
-      LEFT JOIN admin_clients c ON i.client_id = c.id AND c.tenant_id = ${tenantId}
+      FROM incomes i
+      LEFT JOIN clients c ON i.client_id = c.id AND c.tenant_id = ${tenantId}
       LEFT JOIN invoices inv ON i.invoice_id = inv.invoice_id AND inv.tenant_id = ${tenantId}
-      LEFT JOIN admin_clients inv_c ON inv_c.id = inv.client_id AND inv_c.tenant_id = ${tenantId}
+      LEFT JOIN clients inv_c ON inv_c.id = inv.client_id AND inv_c.tenant_id = ${tenantId}
       WHERE i.tenant_id = ${tenantId}
         AND COALESCE(c.full_name, inv_c.full_name) IS NOT NULL
       GROUP BY COALESCE(c.full_name, inv_c.full_name)
@@ -536,10 +536,10 @@ export async function getIncomes(startDate?: string, endDate?: string) {
     return [];
   }
   const [statsThisMonth, statsLastMonth, statsYtd, totalCountRows, rows] = await Promise.all([
-    sql`SELECT SUM(amount) as total FROM admin_incomes WHERE date_trunc('month', date) = date_trunc('month', current_date) AND tenant_id = ${tenantId}`,
-    sql`SELECT SUM(amount) as total FROM admin_incomes WHERE date_trunc('month', date) = date_trunc('month', current_date - interval '1 month') AND tenant_id = ${tenantId}`,
-    sql`SELECT SUM(amount) as total FROM admin_incomes WHERE date_trunc('year', date) = date_trunc('year', current_date) AND tenant_id = ${tenantId}`,
-    sql`SELECT COUNT(*)::int as count FROM admin_incomes WHERE tenant_id = ${tenantId}`,
+    sql`SELECT SUM(amount) as total FROM incomes WHERE date_trunc('month', date) = date_trunc('month', current_date) AND tenant_id = ${tenantId}`,
+    sql`SELECT SUM(amount) as total FROM incomes WHERE date_trunc('month', date) = date_trunc('month', current_date - interval '1 month') AND tenant_id = ${tenantId}`,
+    sql`SELECT SUM(amount) as total FROM incomes WHERE date_trunc('year', date) = date_trunc('year', current_date) AND tenant_id = ${tenantId}`,
+    sql`SELECT COUNT(*)::int as count FROM incomes WHERE tenant_id = ${tenantId}`,
     sql`
       SELECT 
         i.id, i.date, TO_CHAR(i.date, 'YYYY-MM-DD') as "rawDate", i.amount, c.full_name as client, i.client_id as "clientId", 
@@ -551,8 +551,8 @@ export async function getIncomes(startDate?: string, endDate?: string) {
         ) as "receiptUrl",
         CASE WHEN inv.invoice_id IS NOT NULL THEN true ELSE false END as "hasValidInvoice",
         i.created_at
-      FROM admin_incomes i
-      LEFT JOIN admin_clients c ON i.client_id = c.id AND c.tenant_id = ${tenantId}
+      FROM incomes i
+      LEFT JOIN clients c ON i.client_id = c.id AND c.tenant_id = ${tenantId}
       LEFT JOIN invoices inv ON i.invoice_id = inv.invoice_id AND inv.tenant_id = ${tenantId}
       WHERE i.date >= ${start}::timestamp AND i.date <= (${end} || ' 23:59:59.999')::timestamp AND i.tenant_id = ${tenantId}
       ORDER BY i.date DESC, i.created_at DESC, i.id DESC
@@ -591,7 +591,7 @@ export async function createIncome(data: any) {
   }
 
   await sql`
-    INSERT INTO admin_incomes (date, amount, description, category, payment_method, invoice_id, client_id, receipt_url, account_id, tenant_id)
+    INSERT INTO incomes (date, amount, description, category, payment_method, invoice_id, client_id, receipt_url, account_id, tenant_id)
     VALUES (${data.date}, ${data.amount}, ${data.description}, ${data.category}, ${data.paymentMethod}, ${data.invoiceId || null}, ${data.clientId || null}, ${data.receiptUrl || null}, ${accountId}, ${tenantId})
   `;
 
@@ -645,22 +645,22 @@ export async function createClient(data: { name: string; email: string; company?
   const tenantId = await getTenantId();
   const clientId = 'C-' + Date.now();
 
-  const encPhone = data.phone ? encryptField(data.phone, { tenantId: tenantId || 1, table: "admin_clients", column: "phone", recordId: clientId }) : null;
+  const encPhone = data.phone ? encryptField(data.phone, { tenantId: tenantId || 1, table: "clients", column: "phone", recordId: clientId }) : null;
   const bidxPhone = data.phone ? blindIndex(data.phone, tenantId || 1) : null;
-  const encAddress = data.address ? encryptField(data.address, { tenantId: tenantId || 1, table: "admin_clients", column: "address", recordId: clientId }) : null;
-  const encBilling = data.billing_address ? encryptField(data.billing_address, { tenantId: tenantId || 1, table: "admin_clients", column: "billing_address", recordId: clientId }) : null;
-  const encTax = data.tax_id ? encryptField(data.tax_id, { tenantId: tenantId || 1, table: "admin_clients", column: "tax_id", recordId: clientId }) : null;
+  const encAddress = data.address ? encryptField(data.address, { tenantId: tenantId || 1, table: "clients", column: "address", recordId: clientId }) : null;
+  const encBilling = data.billing_address ? encryptField(data.billing_address, { tenantId: tenantId || 1, table: "clients", column: "billing_address", recordId: clientId }) : null;
+  const encTax = data.tax_id ? encryptField(data.tax_id, { tenantId: tenantId || 1, table: "clients", column: "tax_id", recordId: clientId }) : null;
   const bidxTax = data.tax_id ? blindIndex(data.tax_id, tenantId || 1) : null;
 
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS phone_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS phone_bidx VARCHAR(64)`.catch(() => {});
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS address_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS billing_address_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS tax_id_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS tax_id_bidx VARCHAR(64)`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS phone_enc TEXT`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS phone_bidx VARCHAR(64)`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS address_enc TEXT`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS billing_address_enc TEXT`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS tax_id_enc TEXT`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS tax_id_bidx VARCHAR(64)`.catch(() => {});
 
   await sql`
-    INSERT INTO admin_clients (
+    INSERT INTO clients (
       id, full_name, email, company, phone, phone_enc, phone_bidx,
       address, address_enc, billing_address, billing_address_enc,
       tax_id, tax_id_enc, tax_id_bidx, active, legal_name, tenant_id
@@ -683,7 +683,7 @@ export async function updateClient(clientId: string, data: { name?: string; emai
 
   const tenantId = await getTenantId();
   // Fetch current email first so we can cascade if it changes
-  const existing = await sql`SELECT email, full_name FROM admin_clients WHERE id = ${clientId} AND tenant_id = ${tenantId}`;
+  const existing = await sql`SELECT email, full_name FROM clients WHERE id = ${clientId} AND tenant_id = ${tenantId}`;
   if (existing.length === 0) throw new Error("Client not found");
   const oldEmail = (existing[0].email as string | null) || null;
   const clientName = existing[0].full_name || clientId;
@@ -694,23 +694,23 @@ export async function updateClient(clientId: string, data: { name?: string; emai
     oldEmail.toLowerCase() !== newEmail.toLowerCase()
   );
 
-  const encPhone = data.phone !== undefined ? (data.phone ? encryptField(data.phone, { tenantId: tenantId || 1, table: "admin_clients", column: "phone", recordId: clientId }) : null) : undefined;
+  const encPhone = data.phone !== undefined ? (data.phone ? encryptField(data.phone, { tenantId: tenantId || 1, table: "clients", column: "phone", recordId: clientId }) : null) : undefined;
   const bidxPhone = data.phone !== undefined ? (data.phone ? blindIndex(data.phone, tenantId || 1) : null) : undefined;
-  const encAddress = data.address !== undefined ? (data.address ? encryptField(data.address, { tenantId: tenantId || 1, table: "admin_clients", column: "address", recordId: clientId }) : null) : undefined;
-  const encBilling = data.billing_address !== undefined ? (data.billing_address ? encryptField(data.billing_address, { tenantId: tenantId || 1, table: "admin_clients", column: "billing_address", recordId: clientId }) : null) : undefined;
-  const encTax = data.tax_id !== undefined ? (data.tax_id ? encryptField(data.tax_id, { tenantId: tenantId || 1, table: "admin_clients", column: "tax_id", recordId: clientId }) : null) : undefined;
+  const encAddress = data.address !== undefined ? (data.address ? encryptField(data.address, { tenantId: tenantId || 1, table: "clients", column: "address", recordId: clientId }) : null) : undefined;
+  const encBilling = data.billing_address !== undefined ? (data.billing_address ? encryptField(data.billing_address, { tenantId: tenantId || 1, table: "clients", column: "billing_address", recordId: clientId }) : null) : undefined;
+  const encTax = data.tax_id !== undefined ? (data.tax_id ? encryptField(data.tax_id, { tenantId: tenantId || 1, table: "clients", column: "tax_id", recordId: clientId }) : null) : undefined;
   const bidxTax = data.tax_id !== undefined ? (data.tax_id ? blindIndex(data.tax_id, tenantId || 1) : null) : undefined;
 
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS phone_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS phone_bidx VARCHAR(64)`.catch(() => {});
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS address_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS billing_address_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS tax_id_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS tax_id_bidx VARCHAR(64)`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS phone_enc TEXT`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS phone_bidx VARCHAR(64)`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS address_enc TEXT`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS billing_address_enc TEXT`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS tax_id_enc TEXT`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS tax_id_bidx VARCHAR(64)`.catch(() => {});
 
-  // Update admin_clients row
+  // Update clients row
   await sql`
-    UPDATE admin_clients
+    UPDATE clients
     SET 
       full_name = COALESCE(${data.name  || null}, full_name),
       email   = ${newEmail},
@@ -741,9 +741,9 @@ export async function deleteClient(clientId: string) {
   if (rbacError) throw new Error(rbacError);
 
   const tenantId = await getTenantId();
-  const existing = await sql`SELECT full_name FROM admin_clients WHERE id = ${clientId} AND tenant_id = ${tenantId}`;
+  const existing = await sql`SELECT full_name FROM clients WHERE id = ${clientId} AND tenant_id = ${tenantId}`;
   const clientName = existing[0]?.full_name || clientId;
-  await sql`DELETE FROM admin_clients WHERE id = ${clientId} AND tenant_id = ${tenantId}`;
+  await sql`DELETE FROM clients WHERE id = ${clientId} AND tenant_id = ${tenantId}`;
   await logSystemAction(`Deleted client: "${clientName}" (${clientId})`);
 }
 
@@ -759,7 +759,7 @@ export async function updateIncome(id: number, data: any) {
   }
 
   await sql`
-    UPDATE admin_incomes 
+    UPDATE incomes 
     SET date = ${data.date}, amount = ${data.amount}, description = ${data.description}, category = ${data.category}, payment_method = ${data.paymentMethod}, invoice_id = ${data.invoiceId || null}, client_id = ${data.clientId || null}, receipt_url = ${data.receiptUrl || null}, account_id = ${accountId}
     WHERE id = ${id} AND tenant_id = ${tenantId}
   `;
@@ -792,7 +792,7 @@ export async function deleteIncome(id: number) {
     // 1. Fetch the income record details before deleting
     const incomeRows = await sql`
       SELECT invoice_id, amount, description
-      FROM admin_incomes
+      FROM incomes
       WHERE id = ${id} AND tenant_id = ${tenantId}
     `;
     
@@ -857,7 +857,7 @@ export async function deleteIncome(id: number) {
   }
 
   // 3. Delete the income record
-  await sql`DELETE FROM admin_incomes WHERE id = ${id} AND tenant_id = ${tenantId}`;
+  await sql`DELETE FROM incomes WHERE id = ${id} AND tenant_id = ${tenantId}`;
   await logSystemAction(`Deleted income record: "LKR ${incomeAmount}" for "${incomeDesc}" (ID: ${id})`);
 }
 
@@ -888,13 +888,13 @@ export async function getExpenses(startDate?: string, endDate?: string) {
   }
 
   const [statsThisMonth, statsLastMonth, statsYtd, totalCountRows, rows] = await Promise.all([
-    sql`SELECT SUM(amount) as total FROM admin_expenses WHERE tenant_id = ${tenantId} AND date_trunc('month', date) = date_trunc('month', current_date)`,
-    sql`SELECT SUM(amount) as total FROM admin_expenses WHERE tenant_id = ${tenantId} AND date_trunc('month', date) = date_trunc('month', current_date - interval '1 month')`,
-    sql`SELECT SUM(amount) as total FROM admin_expenses WHERE tenant_id = ${tenantId} AND date_trunc('year', date) = date_trunc('year', current_date)`,
-    sql`SELECT COUNT(*)::int as count FROM admin_expenses WHERE tenant_id = ${tenantId}`,
+    sql`SELECT SUM(amount) as total FROM expenses WHERE tenant_id = ${tenantId} AND date_trunc('month', date) = date_trunc('month', current_date)`,
+    sql`SELECT SUM(amount) as total FROM expenses WHERE tenant_id = ${tenantId} AND date_trunc('month', date) = date_trunc('month', current_date - interval '1 month')`,
+    sql`SELECT SUM(amount) as total FROM expenses WHERE tenant_id = ${tenantId} AND date_trunc('year', date) = date_trunc('year', current_date)`,
+    sql`SELECT COUNT(*)::int as count FROM expenses WHERE tenant_id = ${tenantId}`,
     sql`
       SELECT id, date, TO_CHAR(date, 'YYYY-MM-DD') as "rawDate", amount, description as desc, category, payment_method as "paidVia", receipt_url as "receiptUrl", account_id as "accountId", created_at
-      FROM admin_expenses
+      FROM expenses
       WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp
       ORDER BY date DESC, created_at DESC, id DESC
     `
@@ -929,7 +929,7 @@ export async function createExpense(data: any) {
     if (def.length > 0) accountId = def[0].id;
   }
   await sql`
-    INSERT INTO admin_expenses (date, amount, description, category, payment_method, receipt_url, account_id, tenant_id)
+    INSERT INTO expenses (date, amount, description, category, payment_method, receipt_url, account_id, tenant_id)
     VALUES (${data.date}, ${data.amount}, ${data.description}, ${data.category}, ${data.paymentMethod}, ${data.receiptUrl || null}, ${accountId}, ${tenantId})
   `;
   await incrementLifetimeUsage(Number(tenantId), 'expenses');
@@ -948,7 +948,7 @@ export async function createExpense(data: any) {
       : accountId;
     await ensureScheduledExpensesTable();
     await sql`
-      INSERT INTO admin_scheduled_expenses (title, amount, category, frequency, next_due_date, payment_method, account_id, status, tenant_id)
+      INSERT INTO scheduled_expenses (title, amount, category, frequency, next_due_date, payment_method, account_id, status, tenant_id)
       VALUES (${data.description}, ${data.amount}, ${data.category}, ${data.frequency}, ${nextDate.toISOString().split('T')[0]}, ${data.paymentMethod}, ${scheduledAccountId}, 'active', ${tenantId})
     `;
   }
@@ -966,7 +966,7 @@ export async function updateExpense(id: number, data: any) {
     if (def.length > 0) accountId = def[0].id;
   }
   await sql`
-    UPDATE admin_expenses 
+    UPDATE expenses 
     SET date = ${data.date}, amount = ${data.amount}, description = ${data.description}, category = ${data.category}, payment_method = ${data.paymentMethod}, receipt_url = ${data.receiptUrl || null}, account_id = ${accountId}
     WHERE id = ${id} AND tenant_id = ${tenantId}
   `;
@@ -982,14 +982,14 @@ export async function deleteExpense(id: number) {
   let expDesc = "";
   let expAmount = 0;
   try {
-    const existing = await sql`SELECT description, amount FROM admin_expenses WHERE id = ${id} AND tenant_id = ${tenantId}`;
+    const existing = await sql`SELECT description, amount FROM expenses WHERE id = ${id} AND tenant_id = ${tenantId}`;
     if (existing.length > 0) {
       expDesc = existing[0].description || "";
       expAmount = parseFloat(existing[0].amount || "0");
     }
   } catch (e) {}
 
-  await sql`DELETE FROM admin_expenses WHERE id = ${id} AND tenant_id = ${tenantId}`;
+  await sql`DELETE FROM expenses WHERE id = ${id} AND tenant_id = ${tenantId}`;
   await logSystemAction(`Deleted expense record: "LKR ${expAmount}" for "${expDesc}" (ID: ${id})`);
 }
 
@@ -999,7 +999,7 @@ async function ensureScheduledExpensesTable() {
   scheduledExpensesTableChecked = true;
   try {
     await sql`
-      CREATE TABLE IF NOT EXISTS admin_scheduled_expenses (
+      CREATE TABLE IF NOT EXISTS scheduled_expenses (
         id SERIAL PRIMARY KEY,
         title VARCHAR(255) NOT NULL,
         amount DECIMAL(10, 2) NOT NULL,
@@ -1033,7 +1033,7 @@ export async function processRecurringExpenses(): Promise<Array<{ id: number; ti
 
     const rows = await sql`
       SELECT id, title, amount, category, frequency, next_due_date, payment_method, account_id
-      FROM admin_scheduled_expenses
+      FROM scheduled_expenses
       WHERE status = 'active' AND next_due_date <= ${todayStr} AND tenant_id = ${tenantId}
     `;
 
@@ -1044,7 +1044,7 @@ export async function processRecurringExpenses(): Promise<Array<{ id: number; ti
 
         // 1. Insert into actual expenses
         await sql`
-          INSERT INTO admin_expenses (date, amount, description, category, payment_method, account_id, tenant_id)
+          INSERT INTO expenses (date, amount, description, category, payment_method, account_id, tenant_id)
           VALUES (${occurrenceDate}, ${item.amount}, ${item.title + ' (Recurring)'}, ${item.category}, ${item.payment_method}, ${item.account_id || null}, ${tenantId})
         `;
 
@@ -1069,7 +1069,7 @@ export async function processRecurringExpenses(): Promise<Array<{ id: number; ti
 
       // 3. Update next due date in db
       await sql`
-        UPDATE admin_scheduled_expenses
+        UPDATE scheduled_expenses
         SET next_due_date = ${nextDate.toISOString().split('T')[0]}
         WHERE id = ${item.id} AND tenant_id = ${tenantId}
       `;
@@ -1104,7 +1104,7 @@ export async function getScheduledExpenses() {
         s.account_id as "accountId",
         a.name as "accountName",
         a.bank_name as "bankName"
-      FROM admin_scheduled_expenses s
+      FROM scheduled_expenses s
       LEFT JOIN accounts a ON a.id = s.account_id AND a.tenant_id = ${tenantId}
       WHERE s.tenant_id = ${tenantId}
       ORDER BY s.next_due_date ASC
@@ -1144,7 +1144,7 @@ export async function createScheduledExpense(data: any) {
   await ensureScheduledExpensesTable();
   const accountId = data.accountId ? parseInt(data.accountId, 10) : null;
   await sql`
-    INSERT INTO admin_scheduled_expenses (title, amount, category, frequency, next_due_date, payment_method, account_id, status, tenant_id)
+    INSERT INTO scheduled_expenses (title, amount, category, frequency, next_due_date, payment_method, account_id, status, tenant_id)
     VALUES (${data.title}, ${data.amount}, ${data.category}, ${data.frequency}, ${data.next_due_date}, ${data.paymentMethod || 'Bank Transfer'}, ${accountId}, ${data.status || 'active'}, ${tenantId})
   `;
   await logSystemAction(`Created scheduled expense: "${data.title}" (${data.frequency}) - LKR ${data.amount}`);
@@ -1158,7 +1158,7 @@ export async function updateScheduledExpense(id: number, data: any) {
   await ensureScheduledExpensesTable();
   const accountId = data.accountId ? parseInt(data.accountId, 10) : null;
   await sql`
-    UPDATE admin_scheduled_expenses
+    UPDATE scheduled_expenses
     SET title = ${data.title}, 
         amount = ${data.amount}, 
         category = ${data.category}, 
@@ -1178,7 +1178,7 @@ export async function deleteScheduledExpense(id: number) {
 
   const tenantId = await getTenantId();
   await ensureScheduledExpensesTable();
-  await sql`DELETE FROM admin_scheduled_expenses WHERE id = ${id} AND tenant_id = ${tenantId}`;
+  await sql`DELETE FROM scheduled_expenses WHERE id = ${id} AND tenant_id = ${tenantId}`;
   await logSystemAction(`Deleted scheduled expense ID ${id}`);
 }
 
@@ -1189,14 +1189,14 @@ export async function payScheduledExpense(id: number) {
   const tenantId = await getTenantId();
   await ensureScheduledExpensesTable();
   const rows = await sql`
-    SELECT * FROM admin_scheduled_expenses WHERE id = ${id} AND tenant_id = ${tenantId}
+    SELECT * FROM scheduled_expenses WHERE id = ${id} AND tenant_id = ${tenantId}
   `;
   if (rows.length === 0) return;
   const item = rows[0];
 
   // 1. Insert into actual expenses
   await sql`
-    INSERT INTO admin_expenses (date, amount, description, category, payment_method, account_id, tenant_id)
+    INSERT INTO expenses (date, amount, description, category, payment_method, account_id, tenant_id)
     VALUES (CURRENT_DATE, ${item.amount}, ${item.title + ' (Scheduled Payment)'}, ${item.category}, ${item.payment_method}, ${item.account_id || null}, ${tenantId})
   `;
 
@@ -1205,27 +1205,27 @@ export async function payScheduledExpense(id: number) {
   if (item.frequency === 'weekly') {
     nextDate.setDate(nextDate.getDate() + 7);
     await sql`
-      UPDATE admin_scheduled_expenses
+      UPDATE scheduled_expenses
       SET next_due_date = ${nextDate.toISOString().split('T')[0]}
       WHERE id = ${id} AND tenant_id = ${tenantId}
     `;
   } else if (item.frequency === 'monthly') {
     nextDate.setMonth(nextDate.getMonth() + 1);
     await sql`
-      UPDATE admin_scheduled_expenses
+      UPDATE scheduled_expenses
       SET next_due_date = ${nextDate.toISOString().split('T')[0]}
       WHERE id = ${id} AND tenant_id = ${tenantId}
     `;
   } else if (item.frequency === 'yearly') {
     nextDate.setFullYear(nextDate.getFullYear() + 1);
     await sql`
-      UPDATE admin_scheduled_expenses
+      UPDATE scheduled_expenses
       SET next_due_date = ${nextDate.toISOString().split('T')[0]}
       WHERE id = ${id} AND tenant_id = ${tenantId}
     `;
   } else {
     await sql`
-      DELETE FROM admin_scheduled_expenses WHERE id = ${id} AND tenant_id = ${tenantId}
+      DELETE FROM scheduled_expenses WHERE id = ${id} AND tenant_id = ${tenantId}
     `;
   }
 }
@@ -1246,7 +1246,7 @@ export async function getInvoices() {
       SELECT 
         i.invoice_id as id, 
         i.user_email as client_email, 
-        COALESCE((SELECT full_name FROM admin_clients c WHERE (c.id = i.client_id OR c.id::text = i.client_id::text OR (i.user_email IS NOT NULL AND LOWER(c.email) = LOWER(i.user_email))) AND c.tenant_id = ${tenantId} LIMIT 1), i.user_email, 'Client') as client_name, 
+        COALESCE((SELECT full_name FROM clients c WHERE (c.id = i.client_id OR c.id::text = i.client_id::text OR (i.user_email IS NOT NULL AND LOWER(c.email) = LOWER(i.user_email))) AND c.tenant_id = ${tenantId} LIMIT 1), i.user_email, 'Client') as client_name, 
         i.project_name as service, i.subtotal, i.total, i.discount, i.advance, i.tax_rate, i.total_due, i.date as due_date, i.payment_status as status, i.legal_name, i.created_at, i.bank_account_id, i.category,
         po.id as pos_order_id,
         po.order_number as pos_order_number
@@ -1257,7 +1257,7 @@ export async function getInvoices() {
     `,
     sql`
       SELECT invoice_id, SUM(amount) as paid_sum
-      FROM admin_incomes
+      FROM incomes
       WHERE tenant_id = ${tenantId} AND invoice_id IS NOT NULL AND LOWER(description) NOT LIKE 'advance:%' AND LOWER(description) NOT LIKE 'advance payment%'
       GROUP BY invoice_id
     `
@@ -1344,7 +1344,7 @@ export async function deleteInvoice(id: string) {
   } catch (e) {}
 
   await sql`
-    UPDATE admin_quotations
+    UPDATE quotations
     SET linked_invoice_id = NULL,
         status = 'draft',
         project_confirmed = false
@@ -1365,7 +1365,7 @@ export async function deleteInvoice(id: string) {
   }
 
   await sql`DELETE FROM invoice_items WHERE invoice_id = ${id} AND tenant_id = ${tenantId}`;
-  await sql`DELETE FROM admin_incomes WHERE invoice_id = ${id} AND tenant_id = ${tenantId}`;
+  await sql`DELETE FROM incomes WHERE invoice_id = ${id} AND tenant_id = ${tenantId}`;
   await sql`DELETE FROM invoices WHERE invoice_id = ${id} AND tenant_id = ${tenantId}`;
   
   await logSystemAction(`Deleted invoice: "${projectName}" (${id})`);
@@ -1386,7 +1386,7 @@ export async function deleteInvoice(id: string) {
 
 export async function getInvoiceByIdAdmin(invoiceId: string) {
   const tenantId = await getTenantId();
-  // Join with admin_clients and bank_accs to get client name + billing address + phone + email + bank account
+  // Join with clients and bank_accs to get client name + billing address + phone + email + bank account
   const result = await sql`
     SELECT
       i.invoice_id,
@@ -1429,7 +1429,7 @@ export async function getInvoiceByIdAdmin(invoiceId: string) {
       ba.bank_name as bank_acc_bank,
       ba.branch as bank_acc_branch
     FROM invoices i
-    LEFT JOIN admin_clients ac ON (
+    LEFT JOIN clients ac ON (
       (i.client_id IS NOT NULL AND (ac.id = i.client_id OR ac.id::text = i.client_id::text))
       OR (i.user_email IS NOT NULL AND LOWER(ac.email) = LOWER(i.user_email))
     ) AND ac.tenant_id = ${tenantId}
@@ -1458,7 +1458,7 @@ export async function getInvoiceByIdAdmin(invoiceId: string) {
     try {
       invoice.client_phone = decryptField(invoice.client_phone_enc, {
         tenantId: tenantId || 1,
-        table: "admin_clients",
+        table: "clients",
         column: "phone",
         recordId: invoice.client_record_id,
       });
@@ -1468,7 +1468,7 @@ export async function getInvoiceByIdAdmin(invoiceId: string) {
     try {
       invoice.billing_address = decryptField(invoice.client_billing_address_enc, {
         tenantId: tenantId || 1,
-        table: "admin_clients",
+        table: "clients",
         column: "billing_address",
         recordId: invoice.client_record_id,
       });
@@ -1478,7 +1478,7 @@ export async function getInvoiceByIdAdmin(invoiceId: string) {
     try {
       invoice.client_address = decryptField(invoice.client_address_enc, {
         tenantId: tenantId || 1,
-        table: "admin_clients",
+        table: "clients",
         column: "address",
         recordId: invoice.client_record_id,
       });
@@ -1488,7 +1488,7 @@ export async function getInvoiceByIdAdmin(invoiceId: string) {
     try {
       invoice.client_tax_id = decryptField(invoice.client_tax_id_enc, {
         tenantId: tenantId || 1,
-        table: "admin_clients",
+        table: "clients",
         column: "tax_id",
         recordId: invoice.client_record_id,
       });
@@ -1504,7 +1504,7 @@ export async function getInvoiceByIdAdmin(invoiceId: string) {
 
   const payments = await sql`
     SELECT id, date, amount, payment_method, description, receipt_url, created_at
-    FROM admin_incomes
+    FROM incomes
     WHERE invoice_id = ${invoiceId} AND tenant_id = ${tenantId}
     ORDER BY date DESC, created_at DESC, id DESC
   `;
@@ -1671,10 +1671,10 @@ export async function getInvoiceByIdAdmin(invoiceId: string) {
 export async function getClients() {
   const tenantId = await getTenantId();
 
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS phone_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS address_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS billing_address_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS tax_id_enc TEXT`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS phone_enc TEXT`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS address_enc TEXT`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS billing_address_enc TEXT`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS tax_id_enc TEXT`.catch(() => {});
 
   const rows = await sql`
     SELECT c.id,
@@ -1692,10 +1692,10 @@ export async function getClients() {
            c.tax_id_enc,
            c.legal_name,
            (SELECT COUNT(*) FROM invoices i WHERE (i.client_id = c.id OR (c.email IS NOT NULL AND LOWER(i.user_email) = LOWER(c.email))) AND i.tenant_id = ${tenantId}) as invoices,
-           COALESCE((SELECT SUM(amount) FROM admin_incomes inc WHERE inc.client_id = c.id AND inc.tenant_id = ${tenantId}), 0) as revenue,
-           (SELECT COUNT(*) FROM admin_incomes inc WHERE inc.client_id = c.id AND inc.tenant_id = ${tenantId}) as income_count,
+           COALESCE((SELECT SUM(amount) FROM incomes inc WHERE inc.client_id = c.id AND inc.tenant_id = ${tenantId}), 0) as revenue,
+           (SELECT COUNT(*) FROM incomes inc WHERE inc.client_id = c.id AND inc.tenant_id = ${tenantId}) as income_count,
            (SELECT COUNT(*) FROM invoices i WHERE (i.client_id = c.id OR (c.email IS NOT NULL AND LOWER(i.user_email) = LOWER(c.email))) AND i.tenant_id = ${tenantId}) as project_count
-    FROM admin_clients c
+    FROM clients c
     WHERE c.tenant_id = ${tenantId}
     ORDER BY c.id DESC
   `;
@@ -1712,7 +1712,7 @@ export async function getClients() {
         try {
           resolvedPhone = decryptField(r.phone_enc, {
             tenantId: tenantId || 1,
-            table: "admin_clients",
+            table: "clients",
             column: "phone",
             recordId: r.id,
           });
@@ -1724,7 +1724,7 @@ export async function getClients() {
         try {
           resolvedAddress = decryptField(r.address_enc, {
             tenantId: tenantId || 1,
-            table: "admin_clients",
+            table: "clients",
             column: "address",
             recordId: r.id,
           });
@@ -1736,7 +1736,7 @@ export async function getClients() {
         try {
           resolvedBilling = decryptField(r.billing_address_enc, {
             tenantId: tenantId || 1,
-            table: "admin_clients",
+            table: "clients",
             column: "billing_address",
             recordId: r.id,
           });
@@ -1748,7 +1748,7 @@ export async function getClients() {
         try {
           resolvedTaxId = decryptField(r.tax_id_enc, {
             tenantId: tenantId || 1,
-            table: "admin_clients",
+            table: "clients",
             column: "tax_id",
             recordId: r.id,
           });
@@ -1783,10 +1783,10 @@ export async function getClientById(clientId: string) {
   const tenantId = await getTenantId();
   if (!tenantId) return null;
 
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS phone_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS address_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS billing_address_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE admin_clients ADD COLUMN IF NOT EXISTS tax_id_enc TEXT`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS phone_enc TEXT`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS address_enc TEXT`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS billing_address_enc TEXT`.catch(() => {});
+  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS tax_id_enc TEXT`.catch(() => {});
 
   const rows = await sql`
     SELECT c.id,
@@ -1804,7 +1804,7 @@ export async function getClientById(clientId: string) {
            c.tax_id_enc,
            c.website,
            c.legal_name
-    FROM admin_clients c
+    FROM clients c
     WHERE c.id = ${clientId} AND c.tenant_id = ${tenantId}
   `;
 
@@ -1816,7 +1816,7 @@ export async function getClientById(clientId: string) {
     try {
       resolvedPhone = decryptField(c.phone_enc, {
         tenantId: tenantId || 1,
-        table: "admin_clients",
+        table: "clients",
         column: "phone",
         recordId: c.id,
       });
@@ -1828,7 +1828,7 @@ export async function getClientById(clientId: string) {
     try {
       resolvedAddress = decryptField(c.address_enc, {
         tenantId: tenantId || 1,
-        table: "admin_clients",
+        table: "clients",
         column: "address",
         recordId: c.id,
       });
@@ -1840,7 +1840,7 @@ export async function getClientById(clientId: string) {
     try {
       resolvedBilling = decryptField(c.billing_address_enc, {
         tenantId: tenantId || 1,
-        table: "admin_clients",
+        table: "clients",
         column: "billing_address",
         recordId: c.id,
       });
@@ -1852,7 +1852,7 @@ export async function getClientById(clientId: string) {
     try {
       resolvedTaxId = decryptField(c.tax_id_enc, {
         tenantId: tenantId || 1,
-        table: "admin_clients",
+        table: "clients",
         column: "tax_id",
         recordId: c.id,
       });
@@ -1879,7 +1879,7 @@ export async function getClientById(clientId: string) {
   // Also fetch manual income entries linked to this client
   const incomes = await sql`
     SELECT id, description as service, amount, date, category, invoice_id, created_at
-    FROM admin_incomes
+    FROM incomes
     WHERE client_id = ${clientId} AND tenant_id = ${tenantId}
     ORDER BY date DESC, created_at DESC, id DESC
   `;
@@ -1962,13 +1962,13 @@ export async function createInvoice(invoiceData: any, lineItems: any[]) {
   // Upsert client — also save billing address if provided
   let resolvedClientId = invoiceData.clientId || null;
   const existingClient = invoiceData.userEmail
-    ? await sql`SELECT id FROM admin_clients WHERE LOWER(email) = LOWER(${invoiceData.userEmail}) AND tenant_id = ${tenantId}`
+    ? await sql`SELECT id FROM clients WHERE LOWER(email) = LOWER(${invoiceData.userEmail}) AND tenant_id = ${tenantId}`
     : [];
   
   if (existingClient.length === 0 && (invoiceData.userEmail || invoiceData.clientName)) {
     const clientId = 'C-' + Date.now();
     await sql`
-      INSERT INTO admin_clients (id, full_name, company, email, phone, address, active, legal_name, tenant_id)
+      INSERT INTO clients (id, full_name, company, email, phone, address, active, legal_name, tenant_id)
       VALUES (
         ${clientId},
         ${invoiceData.clientName || (invoiceData.userEmail ? invoiceData.userEmail.split('@')[0] : 'Client')},
@@ -1991,7 +1991,7 @@ export async function createInvoice(invoiceData: any, lineItems: any[]) {
     }
     // Update name/address on existing client whenever new values were entered
     await sql`
-      UPDATE admin_clients
+      UPDATE clients
       SET 
         full_name = COALESCE(${invoiceData.clientName || null}, full_name),
         address = COALESCE(${invoiceData.billingAddress || null}, address),
@@ -2070,7 +2070,7 @@ export async function createInvoice(invoiceData: any, lineItems: any[]) {
       try {
         const itemDesc = item.description.trim();
         const matched = await sql`
-          SELECT id, quantity, item_name, sku FROM admin_inventory
+          SELECT id, quantity, item_name, sku FROM inventory
           WHERE tenant_id::text = ${String(tenantId)}
             AND (LOWER(TRIM(item_name)) = LOWER(${itemDesc})
                  OR LOWER(TRIM(sku)) = LOWER(${itemDesc})
@@ -2082,7 +2082,7 @@ export async function createInvoice(invoiceData: any, lineItems: any[]) {
           const prevQty = parseFloat(inv.quantity || 0);
           const newQty = prevQty - qty;
           await sql`
-            UPDATE admin_inventory
+            UPDATE inventory
             SET quantity = ${newQty},
                 status = ${newQty <= 0 ? 'Out of Stock' : 'Available'},
                 updated_at = NOW()
@@ -2123,10 +2123,10 @@ export async function updateInvoice(invoiceId: string, invoiceData: any, lineIte
   if (rbacError) throw new Error(rbacError);
 
   const tenantId = await getTenantId();
-  // If a billing address was edited, persist it back to admin_clients
+  // If a billing address was edited, persist it back to clients
   if (invoiceData.billingAddress) {
     await sql`
-      UPDATE admin_clients
+      UPDATE clients
       SET 
         address = ${invoiceData.billingAddress},
         legal_name = COALESCE(${invoiceData.legalName || null}, legal_name)
@@ -2135,7 +2135,7 @@ export async function updateInvoice(invoiceId: string, invoiceData: any, lineIte
   }
 
   const existingPayments = await sql`
-    SELECT amount, description FROM admin_incomes WHERE invoice_id = ${invoiceId} AND tenant_id = ${tenantId}
+    SELECT amount, description FROM incomes WHERE invoice_id = ${invoiceId} AND tenant_id = ${tenantId}
   `;
   const nonAdvancePayments = existingPayments
     .filter((p: any) => !String(p.description || '').toLowerCase().startsWith('advance'))
@@ -2219,7 +2219,7 @@ export async function updateInvoice(invoiceId: string, invoiceData: any, lineIte
       try {
         const itemDesc = item.description.trim();
         const matched = await sql`
-          SELECT id, quantity, item_name, sku FROM admin_inventory
+          SELECT id, quantity, item_name, sku FROM inventory
           WHERE tenant_id::text = ${String(tenantId)}
             AND (LOWER(TRIM(item_name)) = LOWER(${itemDesc})
                  OR LOWER(TRIM(sku)) = LOWER(${itemDesc})
@@ -2231,7 +2231,7 @@ export async function updateInvoice(invoiceId: string, invoiceData: any, lineIte
           const prevQty = parseFloat(inv.quantity || 0);
           const newQty = prevQty - qty;
           await sql`
-            UPDATE admin_inventory
+            UPDATE inventory
             SET quantity = ${newQty},
                 status = ${newQty <= 0 ? 'Out of Stock' : 'Available'},
                 updated_at = NOW()
@@ -2257,7 +2257,7 @@ export async function updateInvoice(invoiceId: string, invoiceData: any, lineIte
   const targetPaymentStatus = String(invoiceData.paymentStatus || 'unpaid').toLowerCase();
   if (['cancelled', 'canceled', 'refunded', 'voided', 'unpaid'].includes(targetPaymentStatus)) {
     // If invoice is cancelled, refunded, voided, or set back to unpaid, remove linked income entries
-    await sql`DELETE FROM admin_incomes WHERE invoice_id = ${invoiceId} AND tenant_id = ${tenantId}`;
+    await sql`DELETE FROM incomes WHERE invoice_id = ${invoiceId} AND tenant_id = ${tenantId}`;
     if (['cancelled', 'canceled', 'voided'].includes(targetPaymentStatus)) {
       await sql`UPDATE pos_orders SET status = 'voided', updated_at = NOW() WHERE invoice_id = ${invoiceId} AND tenant_id = ${tenantId} AND status != 'voided'`;
     } else if (targetPaymentStatus === 'refunded') {
@@ -2265,13 +2265,13 @@ export async function updateInvoice(invoiceId: string, invoiceData: any, lineIte
     }
   } else if (targetPaymentStatus === 'fully paid' || targetPaymentStatus === 'paid') {
     const existingIncomes = await sql`
-      SELECT id, amount FROM admin_incomes
+      SELECT id, amount FROM incomes
       WHERE invoice_id = ${invoiceId} AND tenant_id = ${tenantId}
       ORDER BY id ASC
     `;
     if (existingIncomes.length === 1) {
       await sql`
-        UPDATE admin_incomes SET
+        UPDATE incomes SET
           amount = ${totalVal},
           date = ${invoiceData.date || new Date().toISOString().split('T')[0]},
           client_id = ${invoiceData.clientId || null},
@@ -2284,7 +2284,7 @@ export async function updateInvoice(invoiceId: string, invoiceData: any, lineIte
       const lastDiff = Math.max(0, totalVal - sumPrior);
       const lastId = existingIncomes[existingIncomes.length - 1].id;
       await sql`
-        UPDATE admin_incomes SET
+        UPDATE incomes SET
           amount = ${lastDiff},
           date = ${invoiceData.date || new Date().toISOString().split('T')[0]},
           client_id = ${invoiceData.clientId || null},
@@ -2295,7 +2295,7 @@ export async function updateInvoice(invoiceId: string, invoiceData: any, lineIte
     } else {
       const desc = invoiceData.projectName ? `Payment for Invoice #${invoiceId} (${invoiceData.projectName})` : `Payment for Invoice #${invoiceId}`;
       await sql`
-        INSERT INTO admin_incomes (
+        INSERT INTO incomes (
           date, amount, description, category, payment_method, invoice_id, client_id, account_id, tenant_id
         ) VALUES (
           ${invoiceData.date || new Date().toISOString().split('T')[0]},
@@ -2312,13 +2312,13 @@ export async function updateInvoice(invoiceId: string, invoiceData: any, lineIte
     }
   } else if (targetPaymentStatus === 'advance-paid') {
     const existingIncomes = await sql`
-      SELECT id FROM admin_incomes
+      SELECT id FROM incomes
       WHERE invoice_id = ${invoiceId} AND tenant_id = ${tenantId}
       ORDER BY id ASC LIMIT 1
     `;
     if (existingIncomes.length > 0) {
       await sql`
-        UPDATE admin_incomes SET
+        UPDATE incomes SET
           amount = ${advanceVal},
           date = ${invoiceData.date || new Date().toISOString().split('T')[0]},
           client_id = ${invoiceData.clientId || null},
@@ -2327,7 +2327,7 @@ export async function updateInvoice(invoiceId: string, invoiceData: any, lineIte
       `;
     } else if (advanceVal > 0) {
       await sql`
-        INSERT INTO admin_incomes (
+        INSERT INTO incomes (
           date, amount, description, category, payment_method, invoice_id, client_id, account_id, tenant_id
         ) VALUES (
           ${invoiceData.date || new Date().toISOString().split('T')[0]},
@@ -2366,7 +2366,7 @@ export async function updateInvoice(invoiceId: string, invoiceData: any, lineIte
 /**
  * Cancel or revoke an invoice:
  * 1. Sets payment_status = 'cancelled' and total_due = 0.
- * 2. Removes any linked income records in `admin_incomes`.
+ * 2. Removes any linked income records in `incomes`.
  * 3. If linked to a POS order, marks the POS order as voided and restores inventory stock.
  * 4. If line items deducted stock, restores stock and logs inventory movement.
  */
@@ -2399,7 +2399,7 @@ export async function cancelInvoiceAction(invoiceId: string, reason: string = 'C
 
     // 2. Remove all income records associated with this invoice
     await sql`
-      DELETE FROM admin_incomes
+      DELETE FROM incomes
       WHERE invoice_id = ${invoiceId} AND tenant_id = ${tenantId}
     `;
 
@@ -2416,7 +2416,7 @@ export async function cancelInvoiceAction(invoiceId: string, reason: string = 'C
         await voidPosOrderAction(po.id, `Invoice ${invoiceId} cancelled: ${reason}`).catch(() => {});
       }
       await sql`
-        DELETE FROM admin_incomes
+        DELETE FROM incomes
         WHERE tenant_id = ${tenantId} AND description = ${`POS Sale #${po.order_number}`}
       `;
     }
@@ -2431,7 +2431,7 @@ export async function cancelInvoiceAction(invoiceId: string, reason: string = 'C
         const qtyToRestore = Math.abs(parseFloat(sm.change_qty || 0));
         if (qtyToRestore > 0) {
           await sql`
-            UPDATE admin_inventory
+            UPDATE inventory
             SET quantity = quantity + ${qtyToRestore},
                 status = 'Available',
                 updated_at = NOW()
@@ -2445,7 +2445,7 @@ export async function cancelInvoiceAction(invoiceId: string, reason: string = 'C
             SELECT
               ${tenantId}, id, ${qtyToRestore}, quantity - ${qtyToRestore}, quantity, 'return',
               'invoice_cancelled', ${invoiceId}, 'System', ${`Restored from cancelled invoice ${invoiceId}`}, NOW()
-            FROM admin_inventory WHERE id = ${sm.inventory_id} AND tenant_id::text = ${String(tenantId)}
+            FROM inventory WHERE id = ${sm.inventory_id} AND tenant_id::text = ${String(tenantId)}
           `;
         }
       }
@@ -2475,7 +2475,7 @@ export async function cancelInvoiceAction(invoiceId: string, reason: string = 'C
 /**
  * Refund an invoice:
  * 1. Sets payment_status = 'refunded' and total_due = 0.
- * 2. Removes any linked income records in `admin_incomes`.
+ * 2. Removes any linked income records in `incomes`.
  * 3. If linked to a POS order, marks the POS order as refunded and restores inventory stock.
  */
 export async function refundInvoiceAction(invoiceId: string, reason: string = 'Refunded to client') {
@@ -2507,7 +2507,7 @@ export async function refundInvoiceAction(invoiceId: string, reason: string = 'R
 
     // 2. Remove all income records associated with this invoice
     await sql`
-      DELETE FROM admin_incomes
+      DELETE FROM incomes
       WHERE invoice_id = ${invoiceId} AND tenant_id = ${tenantId}
     `;
 
@@ -2524,7 +2524,7 @@ export async function refundInvoiceAction(invoiceId: string, reason: string = 'R
         await refundPosOrderAction(po.id, `Invoice ${invoiceId} refunded: ${reason}`).catch(() => {});
       }
       await sql`
-        DELETE FROM admin_incomes
+        DELETE FROM incomes
         WHERE tenant_id = ${tenantId} AND description = ${`POS Sale #${po.order_number}`}
       `;
     }
@@ -2555,26 +2555,26 @@ export async function getReports(startDate?: string, endDate?: string) {
   const tenantId = await getTenantId();
 
   const [incomeStats, expenseStats, rawIncome, expensesBreakdown, journalEntriesRaw, taxRes, unpaidRes] = await Promise.all([
-    sql`SELECT SUM(amount) as total FROM admin_incomes WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp`,
-    sql`SELECT SUM(amount) as total FROM admin_expenses WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp`,
+    sql`SELECT SUM(amount) as total FROM incomes WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp`,
+    sql`SELECT SUM(amount) as total FROM expenses WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp`,
     sql`
       SELECT category, amount
-      FROM admin_incomes
+      FROM incomes
       WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp
     `,
     sql`
       SELECT 
         COALESCE(NULLIF(INITCAP(LOWER(TRIM(category))), ''), 'Other') as name, 
         SUM(amount) as value
-      FROM admin_expenses
+      FROM expenses
       WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp
       GROUP BY COALESCE(NULLIF(INITCAP(LOWER(TRIM(category))), ''), 'Other')
       ORDER BY value DESC
     `,
     sql`
-      SELECT id, 'income' as type, description, date, created_at, amount, category, payment_method, invoice_id FROM admin_incomes WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp
+      SELECT id, 'income' as type, description, date, created_at, amount, category, payment_method, invoice_id FROM incomes WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp
       UNION ALL
-      SELECT id, 'expense' as type, description, date, created_at, amount, category, payment_method, NULL as invoice_id FROM admin_expenses WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp
+      SELECT id, 'expense' as type, description, date, created_at, amount, category, payment_method, NULL as invoice_id FROM expenses WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp
       ORDER BY date DESC, created_at DESC
     `,
     sql`SELECT SUM(subtotal * (tax_rate / 100)) as tax_collected FROM invoices WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp`,
@@ -2653,7 +2653,7 @@ export async function getReports(startDate?: string, endDate?: string) {
 // -- QUOTATIONS --
 async function generateUniqueQuotationNumber(tenantId: string | number): Promise<string> {
   const existingRows = await sql`
-    SELECT quotation_number, id FROM admin_quotations WHERE tenant_id = ${tenantId}
+    SELECT quotation_number, id FROM quotations WHERE tenant_id = ${tenantId}
   `;
 
   const existingNumbers = new Set<number>();
@@ -2682,8 +2682,8 @@ export async function getQuotations(startDate?: string, endDate?: string) {
     SELECT q.id, q.quotation_number, q.date, q.amount, q.advance, q.total_due as "totalDue", q.discount, q.bank_account_id as "bankAccountId",
            c.full_name as client, c.email as "clientEmail", q.client_id as "clientId", q.description as desc, q.category,
            q.invoice_id as invoice, q.receipt_url as "receiptUrl", q.status, q.project_confirmed as "projectConfirmed", q.legal_name as "legalName", q.created_at
-    FROM admin_quotations q
-    LEFT JOIN admin_clients c ON q.client_id = c.id AND c.tenant_id = ${tenantId}
+    FROM quotations q
+    LEFT JOIN clients c ON q.client_id = c.id AND c.tenant_id = ${tenantId}
     WHERE q.date >= ${start}::timestamp AND q.date <= (${end} || ' 23:59:59.999')::timestamp AND q.tenant_id = ${tenantId}
     ORDER BY q.date DESC, q.created_at DESC, q.id DESC
   `;
@@ -2746,10 +2746,10 @@ export async function createQuotation(data: any, lineItems: any[] = []) {
   }
 
   if (data.clientId && data.billingAddress) {
-    const encAddress = encryptField(data.billingAddress, { tenantId: tenantId || 1, table: "admin_clients", column: "address", recordId: data.clientId });
-    const encBilling = encryptField(data.billingAddress, { tenantId: tenantId || 1, table: "admin_clients", column: "billing_address", recordId: data.clientId });
+    const encAddress = encryptField(data.billingAddress, { tenantId: tenantId || 1, table: "clients", column: "address", recordId: data.clientId });
+    const encBilling = encryptField(data.billingAddress, { tenantId: tenantId || 1, table: "clients", column: "billing_address", recordId: data.clientId });
     await sql`
-      UPDATE admin_clients
+      UPDATE clients
       SET 
         address = ${data.billingAddress},
         address_enc = ${encAddress},
@@ -2762,14 +2762,14 @@ export async function createQuotation(data: any, lineItems: any[] = []) {
 
   const quotationNumber = await generateUniqueQuotationNumber(tenantId);
 
-  await sql`ALTER TABLE admin_quotations ADD COLUMN IF NOT EXISTS custom_field_values JSONB DEFAULT '{}'::jsonb`.catch(() => {});
+  await sql`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS custom_field_values JSONB DEFAULT '{}'::jsonb`.catch(() => {});
   const customFieldValues =
     data.customFieldValues && typeof data.customFieldValues === 'object'
       ? data.customFieldValues
       : {};
 
   const result = await sql`
-    INSERT INTO admin_quotations (
+    INSERT INTO quotations (
       quotation_number, date, amount, advance, total_due, discount,
       description, category, payment_method, invoice_id, client_id, receipt_url, status, bank_account_id, notes, legal_name, tenant_id,
       layout_id, layout_snapshot, custom_field_values
@@ -2839,10 +2839,10 @@ export async function updateQuotation(id: number, data: any, lineItems: any[] = 
     }
 
     if (data.clientId && data.billingAddress) {
-      const encAddress = encryptField(data.billingAddress, { tenantId: tenantId || 1, table: "admin_clients", column: "address", recordId: data.clientId });
-      const encBilling = encryptField(data.billingAddress, { tenantId: tenantId || 1, table: "admin_clients", column: "billing_address", recordId: data.clientId });
+      const encAddress = encryptField(data.billingAddress, { tenantId: tenantId || 1, table: "clients", column: "address", recordId: data.clientId });
+      const encBilling = encryptField(data.billingAddress, { tenantId: tenantId || 1, table: "clients", column: "billing_address", recordId: data.clientId });
       await sql`
-        UPDATE admin_clients
+        UPDATE clients
         SET 
           address = ${data.billingAddress},
           address_enc = ${encAddress},
@@ -2853,14 +2853,14 @@ export async function updateQuotation(id: number, data: any, lineItems: any[] = 
       `;
     }
 
-    await sql`ALTER TABLE admin_quotations ADD COLUMN IF NOT EXISTS custom_field_values JSONB DEFAULT '{}'::jsonb`.catch(() => {});
+    await sql`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS custom_field_values JSONB DEFAULT '{}'::jsonb`.catch(() => {});
     const customFieldValues =
       data.customFieldValues && typeof data.customFieldValues === 'object'
         ? data.customFieldValues
         : {};
 
     await sql`
-      UPDATE admin_quotations 
+      UPDATE quotations 
       SET 
         date          = ${data.date}, 
         amount        = ${data.amount},
@@ -2913,22 +2913,22 @@ export async function deleteQuotation(id: number) {
   const tenantId = await getTenantId();
   let quoteDesc = "";
   try {
-    const existing = await sql`SELECT description FROM admin_quotations WHERE id = ${id} AND tenant_id = ${tenantId}`;
+    const existing = await sql`SELECT description FROM quotations WHERE id = ${id} AND tenant_id = ${tenantId}`;
     if (existing.length > 0) {
       quoteDesc = existing[0].description || "";
     }
   } catch (e) {}
 
-  const q = await sql`SELECT linked_invoice_id FROM admin_quotations WHERE id = ${id} AND tenant_id = ${tenantId}`;
+  const q = await sql`SELECT linked_invoice_id FROM quotations WHERE id = ${id} AND tenant_id = ${tenantId}`;
   const linkedInvoiceId = q[0]?.linked_invoice_id;
 
   if (linkedInvoiceId) {
-    await sql`UPDATE admin_quotations SET linked_invoice_id = NULL WHERE id = ${id} AND tenant_id = ${tenantId}`;
+    await sql`UPDATE quotations SET linked_invoice_id = NULL WHERE id = ${id} AND tenant_id = ${tenantId}`;
     await sql`DELETE FROM invoice_items WHERE invoice_id = ${linkedInvoiceId} AND tenant_id = ${tenantId}`;
     await sql`DELETE FROM invoices WHERE invoice_id = ${linkedInvoiceId} AND tenant_id = ${tenantId}`;
   }
 
-  await sql`DELETE FROM admin_quotations WHERE id = ${id} AND tenant_id = ${tenantId}`;
+  await sql`DELETE FROM quotations WHERE id = ${id} AND tenant_id = ${tenantId}`;
   await logSystemAction(`Deleted quotation ID ${id} ("${quoteDesc}")`);
 
   try {
@@ -2949,8 +2949,8 @@ export async function confirmQuotation(quotationId: number, quotationData: any, 
 
   const quotation = await sql`
     SELECT q.*, c.id as client_id_val, c.email, c.full_name as client_name, c.company, c.address as billing_address
-    FROM admin_quotations q
-    LEFT JOIN admin_clients c ON q.client_id = c.id AND c.tenant_id = ${tenantId}
+    FROM quotations q
+    LEFT JOIN clients c ON q.client_id = c.id AND c.tenant_id = ${tenantId}
     WHERE q.id = ${quotationId} AND q.tenant_id = ${tenantId}
   `;
 
@@ -2975,11 +2975,11 @@ export async function confirmQuotation(quotationId: number, quotationData: any, 
 
   // Resolve or create client
   let resolvedClientId: string | null = q.client_id_val || null;
-  const existingClient = await sql`SELECT id FROM admin_clients WHERE LOWER(email) = LOWER(${userEmail}) AND tenant_id = ${tenantId}`;
+  const existingClient = await sql`SELECT id FROM clients WHERE LOWER(email) = LOWER(${userEmail}) AND tenant_id = ${tenantId}`;
   if (existingClient.length === 0) {
     const clientId = 'C-' + Date.now();
     await sql`
-      INSERT INTO admin_clients (id, full_name, company, email, phone, address, active, tenant_id)
+      INSERT INTO clients (id, full_name, company, email, phone, address, active, tenant_id)
       VALUES (
         ${clientId},
         ${q.client_name || userEmail.split('@')[0]},
@@ -3049,7 +3049,7 @@ export async function confirmQuotation(quotationId: number, quotationData: any, 
     }
 
     await sql`
-      UPDATE admin_quotations
+      UPDATE quotations
       SET status = 'confirmed', project_confirmed = true, linked_invoice_id = ${invoiceId}
       WHERE id = ${quotationId} AND tenant_id = ${tenantId}
     `;
@@ -3084,8 +3084,8 @@ export async function getQuotationById(quotationId: string) {
              ba.branch as bank_acc_branch,
              COALESCE(il.name, def_il.name) as layout_name,
              COALESCE(q.layout_snapshot, il.definition, def_il.definition) as active_layout_definition
-      FROM admin_quotations q
-      LEFT JOIN admin_clients c ON q.client_id = c.id AND c.tenant_id = ${tenantId}
+      FROM quotations q
+      LEFT JOIN clients c ON q.client_id = c.id AND c.tenant_id = ${tenantId}
       LEFT JOIN accounts ba ON COALESCE(q.bank_account_id, (SELECT id FROM accounts WHERE (LOWER(type) = 'bank' OR LOWER(type) = 'bank account') AND tenant_id = ${tenantId} LIMIT 1)) = ba.id
       LEFT JOIN invoice_layouts il ON q.layout_id = il.id
       LEFT JOIN LATERAL (
@@ -3227,7 +3227,7 @@ export async function recordInvoicePayment(
     let clientId = null;
     if (invoice.user_email) {
       const clientRows = await sql`
-        SELECT id FROM admin_clients WHERE LOWER(email) = LOWER(${invoice.user_email}) AND tenant_id = ${tenantId}
+        SELECT id FROM clients WHERE LOWER(email) = LOWER(${invoice.user_email}) AND tenant_id = ${tenantId}
       `;
       if (clientRows.length > 0) {
         clientId = clientRows[0].id;
@@ -3254,7 +3254,7 @@ export async function recordInvoicePayment(
     }
 
     await sql`
-      INSERT INTO admin_incomes (date, amount, description, category, payment_method, invoice_id, client_id, receipt_url, account_id, tenant_id)
+      INSERT INTO incomes (date, amount, description, category, payment_method, invoice_id, client_id, receipt_url, account_id, tenant_id)
       VALUES (${paymentDate}, ${paidAmount}, ${description}, ${category}, ${paymentMethod}, ${invoiceId}, ${clientId}, ${receiptUrlToAttach}, ${targetAccountId}, ${tenantId})
     `;
     await incrementLifetimeUsage(Number(tenantId), 'incomes');
@@ -3462,7 +3462,7 @@ export async function undoApprovedBankSlipPayment(invoiceId: string, slipId: num
     // Find the corresponding income record for this specific slip
     const incomeRows = await sql`
       SELECT id, amount, description
-      FROM admin_incomes
+      FROM incomes
       WHERE invoice_id = ${invoiceId}
         AND payment_method = 'Bank Transfer'
         AND amount = ${slipAmount}
@@ -3544,7 +3544,7 @@ export async function adminUploadPaymentSlip(invoiceId: string, slipBase64: stri
     `;
 
     await sql`
-      UPDATE admin_incomes
+      UPDATE incomes
       SET receipt_url = ${slipUrl}
       WHERE invoice_id = ${invoiceId} AND receipt_url IS NULL AND tenant_id = ${tenantId}
     `;
@@ -3680,7 +3680,7 @@ export async function getExpenseBreakdownByMode(mode: string) {
     SELECT 
       COALESCE(NULLIF(INITCAP(LOWER(TRIM(category))), ''), 'Other') as name,
       SUM(amount) as value
-    FROM admin_expenses
+    FROM expenses
     WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp
     GROUP BY COALESCE(NULLIF(INITCAP(LOWER(TRIM(category))), ''), 'Other')
     ORDER BY value DESC
@@ -3723,7 +3723,7 @@ export async function getIncomeBreakdownByMode(mode: string) {
     SELECT 
       COALESCE(NULLIF(INITCAP(LOWER(TRIM(category))), ''), 'Other') as name,
       SUM(amount) as value
-    FROM admin_incomes
+    FROM incomes
     WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp
     GROUP BY COALESCE(NULLIF(INITCAP(LOWER(TRIM(category))), ''), 'Other')
     ORDER BY value DESC
@@ -3749,10 +3749,10 @@ export async function getTopClients() {
     SELECT 
       COALESCE(c.full_name, inv_c.full_name) as name,
       SUM(i.amount) as value
-    FROM admin_incomes i
-    LEFT JOIN admin_clients c ON i.client_id = c.id AND c.tenant_id = ${tenantId}
+    FROM incomes i
+    LEFT JOIN clients c ON i.client_id = c.id AND c.tenant_id = ${tenantId}
     LEFT JOIN invoices inv ON i.invoice_id = inv.invoice_id AND inv.tenant_id = ${tenantId}
-    LEFT JOIN admin_clients inv_c ON (inv_c.id = inv.client_id OR (inv.user_email IS NOT NULL AND LOWER(inv.user_email) = LOWER(inv_c.email))) AND inv_c.tenant_id = ${tenantId}
+    LEFT JOIN clients inv_c ON (inv_c.id = inv.client_id OR (inv.user_email IS NOT NULL AND LOWER(inv.user_email) = LOWER(inv_c.email))) AND inv_c.tenant_id = ${tenantId}
     WHERE i.tenant_id = ${tenantId}
       AND COALESCE(c.full_name, inv_c.full_name) IS NOT NULL
     GROUP BY COALESCE(c.full_name, inv_c.full_name)
@@ -3791,10 +3791,10 @@ export async function getAllLimits(): Promise<string[]> {
     const [tenantRows, invCount, quotCount, incCount, expCount, clientCount] = await Promise.all([
       sql`SELECT lifetime_invoices, lifetime_quotations, lifetime_incomes, lifetime_expenses, lifetime_clients FROM tenants WHERE id = ${tenantId} LIMIT 1`,
       sql`SELECT COUNT(*)::int as count FROM invoices WHERE tenant_id = ${tenantId}`,
-      sql`SELECT COUNT(*)::int as count FROM admin_quotations WHERE tenant_id = ${tenantId}`,
-      sql`SELECT COUNT(*)::int as count FROM admin_incomes WHERE tenant_id = ${tenantId}`,
-      sql`SELECT COUNT(*)::int as count FROM admin_expenses WHERE tenant_id = ${tenantId}`,
-      sql`SELECT COUNT(*)::int as count FROM admin_clients WHERE tenant_id = ${tenantId}`,
+      sql`SELECT COUNT(*)::int as count FROM quotations WHERE tenant_id = ${tenantId}`,
+      sql`SELECT COUNT(*)::int as count FROM incomes WHERE tenant_id = ${tenantId}`,
+      sql`SELECT COUNT(*)::int as count FROM expenses WHERE tenant_id = ${tenantId}`,
+      sql`SELECT COUNT(*)::int as count FROM clients WHERE tenant_id = ${tenantId}`,
     ]);
 
     const t = tenantRows[0] || {};

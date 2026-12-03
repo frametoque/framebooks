@@ -1,7 +1,8 @@
 // src/app/(dashboard)/admin/_components/AdminStatCard.tsx
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
+import { Info } from "lucide-react";
 import AnimatedNumber from "@/app/(dashboard)/user/components/AnimatedNumber";
 
 export interface AdminStatCardProps {
@@ -13,6 +14,7 @@ export interface AdminStatCardProps {
   iconColor?: string;
   trend?: string;
   trendUp?: boolean;
+  hoverContent?: React.ReactNode;
 }
 
 export function AdminStatCard({
@@ -24,18 +26,33 @@ export function AdminStatCard({
   iconColor = "text-brand-700 dark:text-brand-400",
   trend,
   trendUp,
+  hoverContent,
 }: AdminStatCardProps) {
+  const [isOpen, setIsOpen] = useState(false);
+
   return (
-    <div className="bg-card border border-border rounded-3xl p-6 sm:p-7 flex items-center gap-4 hover:shadow-md transition-all shadow-xs">
+    <div
+      className={`relative bg-card border border-border rounded-3xl p-6 sm:p-7 flex items-center gap-4 hover:shadow-md transition-all shadow-xs ${
+        hoverContent ? "cursor-help" : ""
+      } ${isOpen ? "z-40 border-brand-500/40" : ""}`}
+      onMouseEnter={hoverContent ? () => setIsOpen(true) : undefined}
+      onMouseLeave={hoverContent ? () => setIsOpen(false) : undefined}
+      onClick={hoverContent ? () => setIsOpen((prev) => !prev) : undefined}
+    >
       {Icon && (
         <div className={`p-3.5 rounded-2xl ${iconBg} shrink-0`}>
           <Icon className={`w-5 h-5 ${iconColor}`} />
         </div>
       )}
       <div className="min-w-0 flex-1">
-        <p className="text-gray-700 dark:text-gray-400 text-xs font-semibold uppercase tracking-wider truncate">
-          {label}
-        </p>
+        <div className="flex items-center gap-1.5">
+          <p className="text-gray-700 dark:text-gray-400 text-xs font-semibold uppercase tracking-wider truncate">
+            {label}
+          </p>
+          {hoverContent && (
+            <Info className="w-3.5 h-3.5 text-muted-foreground/70 shrink-0" />
+          )}
+        </div>
         <div className="flex items-baseline gap-1.5 mt-0.5">
           <span className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
             <AnimatedNumber value={value} />
@@ -54,6 +71,17 @@ export function AdminStatCard({
           </p>
         )}
       </div>
+
+      {hoverContent && isOpen && (
+        <div
+          className="absolute top-full left-0 pt-2 z-50 w-[min(92vw,390px)] cursor-default"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="bg-card/95 backdrop-blur-xl border border-border rounded-2xl shadow-2xl p-4">
+            {hoverContent}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -27,7 +27,7 @@ export function recommendPlan(
       reason: needsInventory 
         ? 'Inventory management is exclusively available on the Pro Plus plan.'
         : needsAuditLogs 
-          ? 'System audit logs are exclusively available on the Pro Plus plan.'
+          ? 'Custom invoice layouts and bespoke fields are exclusively available on the Pro Plus plan.'
           : 'You need more than 2 bank/cash accounts, which requires Pro Plus.'
     };
   }

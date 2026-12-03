@@ -3,6 +3,7 @@
 
 import sql from "@/lib/db";
 import { requireAdmin, logAdminAction } from "@/app/(dashboard)/admin/_lib/auth";
+import { setCachedMaintenanceState } from "@/lib/maintenance";
 import { revalidatePath } from "next/cache";
 
 export async function getPlatformSettings() {
@@ -49,6 +50,17 @@ export async function savePlatformSettings(newSettings: Record<string, any>) {
     targetId: "global",
     before,
     after: newSettings,
+  });
+
+  setCachedMaintenanceState({
+    active: Boolean(newSettings.maintenance_mode),
+    message:
+      typeof newSettings.maintenance_message === "string"
+        ? newSettings.maintenance_message
+        : undefined,
+    allowedTenants: Array.isArray(newSettings.maintenance_allowed_tenants)
+      ? newSettings.maintenance_allowed_tenants
+      : undefined,
   });
 
   revalidatePath("/admin/settings");

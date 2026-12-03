@@ -58,7 +58,7 @@ export async function POST(request: Request) {
     }
 
     // Get tenant ID
-    const userRows = await sql`SELECT tenant_id FROM admin_users WHERE id = ${Number(userId) || 0} LIMIT 1`;
+    const userRows = await sql`SELECT tenant_id FROM users WHERE id = ${Number(userId) || 0} LIMIT 1`;
     if (!userRows || userRows.length === 0) {
       return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
     }

@@ -77,7 +77,7 @@ export async function reconcileTenantCatalog(tenantId: number): Promise<{
       m.inventory_id, m.woo_product_id, m.woo_variation_id, m.woo_sku,
       i.item_name, i.quantity, i.selling_price, i.updated_at as fb_updated_at
     FROM woocommerce_product_mappings m
-    JOIN admin_inventory i ON i.id::text = m.inventory_id::text
+    JOIN inventory i ON i.id::text = m.inventory_id::text
     WHERE m.tenant_id::text = ${String(tenantId)}
   `;
 

@@ -15,11 +15,11 @@ export async function getPlatformAnalytics() {
     plansRes,
     allSubsRes,
   ] = await Promise.all([
-    sql`SELECT COUNT(*) FROM admin_users WHERE deleted_at IS NULL`,
+    sql`SELECT COUNT(*) FROM users WHERE deleted_at IS NULL`,
     sql`SELECT COUNT(*) FROM tenants`,
     sql`
       SELECT COUNT(DISTINCT tenant_id) 
-      FROM admin_users 
+      FROM users 
       WHERE last_login_at >= NOW() - interval '30 days' AND tenant_id IS NOT NULL AND deleted_at IS NULL
     `,
     sql`SELECT id, name, key, price_monthly, price_yearly, is_active FROM plans ORDER BY sort_order ASC, id ASC`,
@@ -163,7 +163,7 @@ export async function getPlatformAnalytics() {
         pl.name AS plan_name
       FROM payments p
       LEFT JOIN tenants t ON p.tenant_id = t.id
-      LEFT JOIN admin_users u ON p.user_id = u.id
+      LEFT JOIN users u ON p.user_id = u.id
       LEFT JOIN plans pl ON p.plan_id = pl.id
       ORDER BY p.created_at DESC
       LIMIT 6
@@ -213,7 +213,7 @@ export async function getPlatformAnalytics() {
       TO_CHAR(date_trunc('month', created_at), 'Mon YYYY') AS cohort_month,
       COUNT(*) AS signups_count,
       COUNT(CASE WHEN last_login_at >= NOW() - interval '30 days' THEN 1 END) AS active_recently
-    FROM admin_users
+    FROM users
     WHERE created_at >= NOW() - interval '6 months' AND deleted_at IS NULL
     GROUP BY date_trunc('month', created_at)
     ORDER BY date_trunc('month', created_at) DESC

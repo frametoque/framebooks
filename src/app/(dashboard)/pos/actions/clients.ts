@@ -36,7 +36,7 @@ export async function searchPosClientsAction(query: string): Promise<{ success: 
 
     const rows = await sql`
       SELECT id, full_name, phone, email, company
-      FROM admin_clients
+      FROM clients
       WHERE tenant_id = ${tenantId}
         AND (active = true OR active IS NULL)
         ${searchFilter}
@@ -80,7 +80,7 @@ export async function findPosClientByPhoneAction(phone: string): Promise<{ succe
   try {
     const rows = await sql`
       SELECT id, full_name, phone, email, company
-      FROM admin_clients
+      FROM clients
       WHERE tenant_id = ${tenantId}
         AND (active = true OR active IS NULL)
         AND (
@@ -113,7 +113,7 @@ export async function findPosClientByPhoneAction(phone: string): Promise<{ succe
 }
 
 /**
- * Save or resolve a client in admin_clients before starting a POS sale.
+ * Save or resolve a client in clients before starting a POS sale.
  */
 export async function savePosClientAction(data: {
   name: string;
@@ -153,7 +153,7 @@ export async function savePosClientAction(data: {
     // 1. Look for existing match
     const existing = await sql`
       SELECT id, full_name, phone, email, company
-      FROM admin_clients
+      FROM clients
       WHERE tenant_id = ${tenantId}
         AND (
           LOWER(full_name) = LOWER(${finalName})
@@ -167,7 +167,7 @@ export async function savePosClientAction(data: {
       // Update phone if newly provided
       if (phone && !match.phone) {
         await sql`
-          UPDATE admin_clients
+          UPDATE clients
           SET phone = ${phone}, updated_at = NOW()
           WHERE id = ${match.id} AND tenant_id = ${tenantId}
         `;
@@ -187,7 +187,7 @@ export async function savePosClientAction(data: {
     // 2. Insert new client
     const clientId = 'C-POS-' + Date.now();
     await sql`
-      INSERT INTO admin_clients (
+      INSERT INTO clients (
         id, full_name, phone, email, active, tenant_id, created_at, updated_at
       ) VALUES (
         ${clientId}, ${finalName}, ${phone}, ${email}, true, ${tenantId}, NOW(), NOW()

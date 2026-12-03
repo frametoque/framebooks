@@ -43,14 +43,14 @@ export async function getAnnouncementsList(): Promise<AnnouncementData[]> {
       ), 0) AS dismissals_count,
       CASE
         WHEN a.audience = 'all' OR a.audience = 'everyone' THEN (
-          SELECT count(*)::int FROM admin_users WHERE is_banned = false OR is_banned IS NULL
+          SELECT count(*)::int FROM users WHERE is_banned = false OR is_banned IS NULL
         )
         WHEN a.audience = 'latest_signups' THEN (
-          SELECT count(*)::int FROM admin_users WHERE created_at >= NOW() - INTERVAL '24 hours' AND (is_banned = false OR is_banned IS NULL)
+          SELECT count(*)::int FROM users WHERE created_at >= NOW() - INTERVAL '24 hours' AND (is_banned = false OR is_banned IS NULL)
         )
         WHEN a.audience IN ('free', 'pro', 'pro_plus') THEN (
           SELECT count(*)::int 
-          FROM admin_users u
+          FROM users u
           JOIN tenants t ON u.tenant_id = t.id
           WHERE LOWER(t.plan) = LOWER(a.audience)
         )
@@ -247,7 +247,7 @@ export async function getUserAnnouncements(): Promise<AnnouncementData[]> {
           OR a.audience = 'everyone'
           OR ${userPlan} ILIKE a.audience
           OR (a.audience = 'latest_signups' AND EXISTS (
-            SELECT 1 FROM admin_users u 
+            SELECT 1 FROM users u 
             WHERE u.id = ${userId || 0} 
               AND u.created_at >= NOW() - INTERVAL '24 hours'
           ))
@@ -333,7 +333,7 @@ export async function getUserNotifications() {
           OR a.audience = 'everyone'
           OR ${userPlan} ILIKE a.audience
           OR (a.audience = 'latest_signups' AND EXISTS (
-            SELECT 1 FROM admin_users u 
+            SELECT 1 FROM users u 
             WHERE u.id = ${userId || 0} 
               AND u.created_at >= NOW() - INTERVAL '24 hours'
           ))
@@ -384,7 +384,7 @@ export async function getPendingPushNotifications(): Promise<Array<{ id: number;
           OR a.audience = 'everyone'
           OR ${userPlan} ILIKE a.audience
           OR (a.audience = 'latest_signups' AND EXISTS (
-            SELECT 1 FROM admin_users u 
+            SELECT 1 FROM users u 
             WHERE u.id = ${userId || 0} 
               AND u.created_at >= NOW() - INTERVAL '24 hours'
           ))

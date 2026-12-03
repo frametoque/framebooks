@@ -97,8 +97,8 @@ const fetchOverviewData = unstable_cache(
       // 1. All core KPI counts (index-friendly filter on current month)
       sql`
         SELECT
-          (SELECT COUNT(*) FROM admin_users WHERE deleted_at IS NULL)::int as total_users,
-          (SELECT COUNT(*) FROM admin_users WHERE ${userDateCondition} AND deleted_at IS NULL)::int as new_users,
+          (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL)::int as total_users,
+          (SELECT COUNT(*) FROM users WHERE ${userDateCondition} AND deleted_at IS NULL)::int as new_users,
           (SELECT COUNT(*) FROM subscriptions WHERE status = 'active')::int as active_subs,
           (SELECT COUNT(DISTINCT user_id) FROM payments WHERE status = 'paid')::int as paying_users,
           (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'paid' AND created_at >= date_trunc('month', CURRENT_DATE))::int as revenue_this_month
@@ -111,7 +111,7 @@ const fetchOverviewData = unstable_cache(
         FROM subscriptions s
         LEFT JOIN tenants t ON s.tenant_id = t.id
         LEFT JOIN plans p ON s.plan_id = p.id
-        LEFT JOIN admin_users u ON s.user_id = u.id
+        LEFT JOIN users u ON s.user_id = u.id
         WHERE s.status = 'active' 
           AND s.current_period_end IS NOT NULL 
           AND s.current_period_end >= NOW() 
@@ -123,7 +123,7 @@ const fetchOverviewData = unstable_cache(
       sql`
         SELECT p.id, p.provider_reference, p.amount, p.created_at, u.email AS user_email, t.name AS tenant_name
         FROM payments p
-        LEFT JOIN admin_users u ON p.user_id = u.id
+        LEFT JOIN users u ON p.user_id = u.id
         LEFT JOIN tenants t ON p.tenant_id = t.id
         WHERE p.status = 'failed'
         ORDER BY p.created_at DESC
@@ -132,7 +132,7 @@ const fetchOverviewData = unstable_cache(
       // 5. Latest signups
       sql`
         SELECT u.id, u.email, u.full_name, u.created_at, t.name AS tenant_name, COALESCE(t.plan, 'Free') AS plan
-        FROM admin_users u
+        FROM users u
         LEFT JOIN tenants t ON u.tenant_id = t.id
         WHERE u.deleted_at IS NULL
         ORDER BY u.created_at DESC
@@ -142,7 +142,7 @@ const fetchOverviewData = unstable_cache(
       sql`
         SELECT p.id, p.provider_reference, p.amount, p.status, p.created_at, p.method, u.email AS user_email
         FROM payments p
-        LEFT JOIN admin_users u ON p.user_id = u.id
+        LEFT JOIN users u ON p.user_id = u.id
         ORDER BY p.created_at DESC
         LIMIT 5
       `,
@@ -150,7 +150,7 @@ const fetchOverviewData = unstable_cache(
       sql`
         SELECT p.id, p.provider_reference, p.amount, p.method, p.receipt_url, p.created_at, u.email AS user_email, t.name AS tenant_name
         FROM payments p
-        LEFT JOIN admin_users u ON p.user_id = u.id
+        LEFT JOIN users u ON p.user_id = u.id
         LEFT JOIN tenants t ON p.tenant_id = t.id
         WHERE p.status = 'pending'
         ORDER BY p.created_at ASC
@@ -173,16 +173,20 @@ const fetchOverviewData = unstable_cache(
         SELECT 
           s.id,
           s.tenant_id,
+          t.name AS tenant_name,
           s.source,
           s.billing_interval,
+          p.name AS plan_name,
           p.price_monthly,
           p.price_yearly,
+          c.code AS coupon_code,
           c.type AS coupon_type,
           c.value AS coupon_value
         FROM subscriptions s
+        LEFT JOIN tenants t ON s.tenant_id = t.id
         LEFT JOIN plans p ON s.plan_id = p.id
         LEFT JOIN LATERAL (
-          SELECT cp.type, cp.value
+          SELECT cp.code, cp.type, cp.value
           FROM coupon_redemptions cr
           JOIN coupons cp ON cr.coupon_id = cp.id
           WHERE cr.tenant_id = s.tenant_id
@@ -215,30 +219,93 @@ const fetchOverviewData = unstable_cache(
 
     // MRR Calculation (factoring in discounts, coupons, and complimentary subscriptions)
     let mrr = 0;
+    const mrrBreakdown: Array<{
+      subscriptionId: number;
+      tenantId: number;
+      tenantName: string;
+      planName: string;
+      billingInterval: "monthly" | "yearly";
+      yearlyPrice: number;
+      baseMonthlyPrice: number;
+      finalMrr: number;
+      couponCode: string | null;
+      couponType: string | null;
+      couponValue: number | null;
+      excludedReason: string | null;
+    }> = [];
+
     activeSubsDetailed.forEach((s) => {
-      if (
-        s.source === "admin_comp" ||
-        s.source === "comp" ||
-        (s.coupon_type === "percent" && Number(s.coupon_value) >= 100)
-      ) {
+      const billingInterval = s.billing_interval === "yearly" ? "yearly" : "monthly";
+      const yearlyPrice = Number(s.price_yearly) || 0;
+      const rawBaseMonthly =
+        billingInterval === "yearly"
+          ? Math.round(yearlyPrice / 12)
+          : Number(s.price_monthly) || 0;
+      const couponValue = s.coupon_value !== null && s.coupon_value !== undefined ? Number(s.coupon_value) : null;
+      const tenantName = s.tenant_name || `Workspace #${s.tenant_id}`;
+      const planName = s.plan_name || "Free";
+
+      if (s.source === "admin_comp" || s.source === "comp") {
+        mrrBreakdown.push({
+          subscriptionId: s.id,
+          tenantId: s.tenant_id,
+          tenantName,
+          planName,
+          billingInterval,
+          yearlyPrice,
+          baseMonthlyPrice: rawBaseMonthly,
+          finalMrr: 0,
+          couponCode: s.coupon_code || null,
+          couponType: s.coupon_type || null,
+          couponValue,
+          excludedReason: "Complimentary",
+        });
         return;
       }
 
-      let baseMonthlyPrice = 0;
-      if (s.billing_interval === "yearly") {
-        baseMonthlyPrice = Math.round((Number(s.price_yearly) || 0) / 12);
-      } else {
-        baseMonthlyPrice = Number(s.price_monthly) || 0;
+      if (s.coupon_type === "percent" && (couponValue ?? 0) >= 100) {
+        mrrBreakdown.push({
+          subscriptionId: s.id,
+          tenantId: s.tenant_id,
+          tenantName,
+          planName,
+          billingInterval,
+          yearlyPrice,
+          baseMonthlyPrice: rawBaseMonthly,
+          finalMrr: 0,
+          couponCode: s.coupon_code || null,
+          couponType: s.coupon_type || null,
+          couponValue,
+          excludedReason: "100% coupon",
+        });
+        return;
       }
 
-      if (s.coupon_type === "percent" && Number(s.coupon_value) > 0) {
-        baseMonthlyPrice = Math.max(0, Math.round(baseMonthlyPrice * (1 - Number(s.coupon_value) / 100)));
-      } else if (s.coupon_type === "fixed" && Number(s.coupon_value) > 0) {
-        baseMonthlyPrice = Math.max(0, baseMonthlyPrice - Number(s.coupon_value));
+      let finalMonthlyPrice = rawBaseMonthly;
+      if (s.coupon_type === "percent" && (couponValue ?? 0) > 0) {
+        finalMonthlyPrice = Math.max(0, Math.round(finalMonthlyPrice * (1 - (couponValue ?? 0) / 100)));
+      } else if (s.coupon_type === "fixed" && (couponValue ?? 0) > 0) {
+        finalMonthlyPrice = Math.max(0, finalMonthlyPrice - (couponValue ?? 0));
       }
 
-      mrr += baseMonthlyPrice;
+      mrr += finalMonthlyPrice;
+      mrrBreakdown.push({
+        subscriptionId: s.id,
+        tenantId: s.tenant_id,
+        tenantName,
+        planName,
+        billingInterval,
+        yearlyPrice,
+        baseMonthlyPrice: rawBaseMonthly,
+        finalMrr: finalMonthlyPrice,
+        couponCode: s.coupon_code || null,
+        couponType: s.coupon_type || null,
+        couponValue,
+        excludedReason: null,
+      });
     });
+
+    mrrBreakdown.sort((a, b) => b.finalMrr - a.finalMrr || a.tenantName.localeCompare(b.tenantName));
 
     const arr = mrr * 12;
 
@@ -299,9 +366,10 @@ const fetchOverviewData = unstable_cache(
         expiringSubscriptions: expiringSubsRes,
         failedPayments: failedPaymentsRes,
       },
+      mrrBreakdown,
     };
   },
-  ["admin-overview-stats"],
+  ["admin-overview-stats-v2"],
   {
     revalidate: 30, // 30-second stale-while-revalidate cache
     tags: ["admin-overview-stats"],

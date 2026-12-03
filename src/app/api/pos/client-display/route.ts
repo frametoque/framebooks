@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
             AND (
               LOWER(t.owner_email) = ${email}
               OR EXISTS (SELECT 1 FROM team_invitations ti WHERE ti.tenant_id = ${requestedTenantId.toString()} AND LOWER(ti.email) = ${email} AND ti.status = 'accepted')
-              OR EXISTS (SELECT 1 FROM admin_users au WHERE au.tenant_id = ${requestedTenantId} AND LOWER(au.email) = ${email})
+              OR EXISTS (SELECT 1 FROM users au WHERE au.tenant_id = ${requestedTenantId} AND LOWER(au.email) = ${email})
             )
           LIMIT 1
         `;
@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
 
       if (!authorizedTenantId) {
         const userRows = await sql`
-          SELECT tenant_id FROM admin_users WHERE LOWER(email) = ${email} LIMIT 1
+          SELECT tenant_id FROM users WHERE LOWER(email) = ${email} LIMIT 1
         `;
         if (userRows.length > 0 && userRows[0].tenant_id) {
           authorizedTenantId = Number(userRows[0].tenant_id);
@@ -171,7 +171,7 @@ export async function POST(req: NextRequest) {
         AND (
           LOWER(t.owner_email) = ${email}
           OR EXISTS (SELECT 1 FROM team_invitations ti WHERE ti.tenant_id = ${targetTenantId.toString()} AND LOWER(ti.email) = ${email} AND ti.status = 'accepted')
-          OR EXISTS (SELECT 1 FROM admin_users au WHERE au.tenant_id = ${targetTenantId} AND LOWER(au.email) = ${email})
+          OR EXISTS (SELECT 1 FROM users au WHERE au.tenant_id = ${targetTenantId} AND LOWER(au.email) = ${email})
         )
       LIMIT 1
     `;

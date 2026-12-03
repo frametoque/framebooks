@@ -28,7 +28,7 @@ export async function POST(req: Request) {
     // Determine user's registered email
     let userEmail = user?.email;
     if (!userEmail) {
-      const rows = await sql`SELECT email FROM admin_users WHERE id = ${userId} LIMIT 1`;
+      const rows = await sql`SELECT email FROM users WHERE id = ${userId} LIMIT 1`;
       if (rows && rows.length > 0) {
         userEmail = rows[0].email;
       }

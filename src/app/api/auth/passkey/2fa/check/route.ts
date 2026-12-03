@@ -11,7 +11,7 @@ export async function GET(req: Request) {
   
   if (email) {
     const userRows = await sql`
-      SELECT id FROM admin_users 
+      SELECT id FROM users 
       WHERE LOWER(email) = LOWER(${email.trim()}) 
       LIMIT 1
     `;

@@ -14,10 +14,9 @@ interface AdminDateRangeContextType {
 const AdminDateRangeContext = createContext<AdminDateRangeContextType | undefined>(undefined);
 
 export function AdminDateRangeProvider({ children }: { children: React.ReactNode }) {
-  const currentYear = new Date().getFullYear();
-  const [dateRange, setDateRangeState] = useState("this year");
-  const [startDate, setStartDate] = useState(`${currentYear}-01-01`);
-  const [endDate, setEndDate] = useState(`${currentYear}-12-31`);
+  const [dateRange, setDateRangeState] = useState("lifetime");
+  const [startDate, setStartDate] = useState("1970-01-01");
+  const [endDate, setEndDate] = useState("2099-12-31");
 
   const setDateRange = (range: string) => {
     setDateRangeState(range);
@@ -51,10 +50,10 @@ export function AdminDateRangeProvider({ children }: { children: React.ReactNode
 
   React.useEffect(() => {
     const saved = typeof window !== "undefined" ? localStorage.getItem("framebooks_default_range") : null;
-    if (saved && saved !== "this year") {
+    if (saved && saved !== "lifetime") {
       setDateRange(saved);
     } else {
-      fetch("/api/admin/preferences")
+      fetch("/api/user/preferences")
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (data?.success && data?.prefs?.defaultViewRange) {

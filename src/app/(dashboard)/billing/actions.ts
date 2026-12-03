@@ -51,7 +51,7 @@ export async function recordWalletRechargeAsExpenseAction(params: {
     const todayStr = new Date().toISOString().split("T")[0];
 
     await sql`
-      INSERT INTO admin_expenses (
+      INSERT INTO expenses (
         date,
         amount,
         description,

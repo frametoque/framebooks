@@ -35,7 +35,7 @@ export async function GET() {
           OR a.audience = 'everyone'
           OR ${userPlan} ILIKE a.audience
           OR (a.audience = 'latest_signups' AND EXISTS (
-            SELECT 1 FROM admin_users u 
+            SELECT 1 FROM users u 
             WHERE u.id = ${userId || 0} 
               AND u.created_at >= NOW() - INTERVAL '24 hours'
           ))

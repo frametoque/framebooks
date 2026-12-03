@@ -88,7 +88,7 @@ export async function POST(req: NextRequest) {
     const [memberRows, tenantRows] = await Promise.all([
       sql`
         SELECT id, full_name, email, role, pos_manager_code
-        FROM admin_users
+        FROM users
         WHERE id = ${memberId} AND tenant_id = ${tenantId} AND deleted_at IS NULL
         LIMIT 1
       `,

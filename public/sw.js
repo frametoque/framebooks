@@ -53,10 +53,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Skip Next.js internal development hot-reloads and API actions
+  // Skip Next.js internal development hot-reloads, admin portal, and API requests
   if (
     url.pathname.startsWith("/_next/webpack-hmr") ||
-    url.pathname.startsWith("/api/auth")
+    url.pathname.startsWith("/admin") ||
+    url.pathname.startsWith("/api/")
   ) {
     return;
   }

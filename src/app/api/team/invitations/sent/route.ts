@@ -10,7 +10,7 @@ export async function GET() {
   }
 
   try {
-    const userRows = await sql`SELECT tenant_id FROM admin_users WHERE id = ${Number(userId) || 0}`;
+    const userRows = await sql`SELECT tenant_id FROM users WHERE id = ${Number(userId) || 0}`;
     if (!userRows || userRows.length === 0) {
       return NextResponse.json({ error: "User not found or no tenant assigned" }, { status: 403 });
     }
@@ -20,7 +20,7 @@ export async function GET() {
     const sent = await sql`
       SELECT ti.id, ti.email, ti.status, ti.created_at, u.avatar_url, u.full_name
       FROM team_invitations ti
-      LEFT JOIN admin_users u ON LOWER(ti.email) = LOWER(u.email) AND u.deleted_at IS NULL
+      LEFT JOIN users u ON LOWER(ti.email) = LOWER(u.email) AND u.deleted_at IS NULL
       WHERE ti.tenant_id = ${tenantId}
       ORDER BY ti.created_at DESC
     `;

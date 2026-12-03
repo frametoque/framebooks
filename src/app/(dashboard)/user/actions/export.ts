@@ -20,7 +20,7 @@ export async function exportData(type: "invoices" | "incomes" | "expenses" | "cl
   const { userId } = await auth();
   if (!userId) return { success: false, error: "Unauthorized" };
 
-  const userRows = await sql`SELECT tenant_id, role FROM admin_users WHERE id = ${Number(userId) || 0}`;
+  const userRows = await sql`SELECT tenant_id, role FROM users WHERE id = ${Number(userId) || 0}`;
   if (!userRows || userRows.length === 0) return { success: false, error: "User not found" };
   const { tenant_id: tenantId, role } = userRows[0];
 
@@ -39,13 +39,13 @@ export async function exportData(type: "invoices" | "incomes" | "expenses" | "cl
         data = await sql`SELECT invoice_id, user_email, project_name, date, subtotal, tax_rate, discount, total, advance, total_due, payment_status, work_status, currency, category FROM invoices WHERE tenant_id = ${tenantId} ORDER BY date DESC`;
         break;
       case "incomes":
-        data = await sql`SELECT id, date, amount, category, description, payment_method, invoice_id FROM admin_incomes WHERE tenant_id = ${tenantId} ORDER BY date DESC`;
+        data = await sql`SELECT id, date, amount, category, description, payment_method, invoice_id FROM incomes WHERE tenant_id = ${tenantId} ORDER BY date DESC`;
         break;
       case "expenses":
-        data = await sql`SELECT id, date, amount, category, description, payment_method FROM admin_expenses WHERE tenant_id = ${tenantId} ORDER BY date DESC`;
+        data = await sql`SELECT id, date, amount, category, description, payment_method FROM expenses WHERE tenant_id = ${tenantId} ORDER BY date DESC`;
         break;
       case "clients":
-        data = await sql`SELECT id, full_name, email, phone, company, address FROM admin_clients WHERE tenant_id = ${tenantId} ORDER BY created_at DESC`;
+        data = await sql`SELECT id, full_name, email, phone, company, address FROM clients WHERE tenant_id = ${tenantId} ORDER BY created_at DESC`;
         break;
       default:
         return { success: false, error: "Invalid export type" };
@@ -63,7 +63,7 @@ export async function exportReport(reportType: "profit_loss" | "cash_flow" | "ba
   const { userId } = await auth();
   if (!userId) return { success: false, error: "Unauthorized" };
 
-  const userRows = await sql`SELECT tenant_id, role FROM admin_users WHERE id = ${Number(userId) || 0}`;
+  const userRows = await sql`SELECT tenant_id, role FROM users WHERE id = ${Number(userId) || 0}`;
   if (!userRows || userRows.length === 0) return { success: false, error: "User not found" };
   const { tenant_id: tenantId, role } = userRows[0];
 

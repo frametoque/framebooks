@@ -10,6 +10,18 @@ export interface CryptoContext {
 const DEFAULT_DEV_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const CURRENT_KEY_VERSION = "v1";
 
+// Legacy table names kept as decryption AAD fallbacks for rows encrypted before the SaaS table rename
+const LEGACY_TABLE_AAD_ALIASES: Record<string, string> = {
+  clients: "admin_clients",
+  users: "admin_users",
+  incomes: "admin_incomes",
+  expenses: "admin_expenses",
+  inventory: "admin_inventory",
+  quotations: "admin_quotations",
+  scheduled_expenses: "admin_scheduled_expenses",
+  transfers: "admin_transfers",
+};
+
 /**
  * Retrieves the 256-bit master key (KEK) from environment.
  * In development/test, provides a stable fallback if not explicitly configured.
@@ -107,16 +119,25 @@ export function decryptField(ciphertext: string, context: CryptoContext): string
   const tag = Buffer.from(tagHex, "hex");
 
   const dek = getTenantDek(context.tenantId);
-  const decipher = crypto.createDecipheriv("aes-256-gcm", dek, iv);
 
-  const aad = buildAad(context);
-  decipher.setAAD(aad);
-  decipher.setAuthTag(tag);
-
-  try {
+  const tryDecryptWithTable = (tableName: string): string => {
+    const decipher = crypto.createDecipheriv("aes-256-gcm", dek, iv);
+    const aad = buildAad({ ...context, table: tableName });
+    decipher.setAAD(aad);
+    decipher.setAuthTag(tag);
     const decrypted = Buffer.concat([decipher.update(encryptedText), decipher.final()]);
     return decrypted.toString("utf8");
+  };
+
+  try {
+    return tryDecryptWithTable(context.table);
   } catch {
+    const legacyAlias = LEGACY_TABLE_AAD_ALIASES[context.table];
+    if (legacyAlias) {
+      try {
+        return tryDecryptWithTable(legacyAlias);
+      } catch {}
+    }
     throw new Error(
       `Decryption failed for ${context.table}.${context.column}: Tampered ciphertext or wrong tenant/record context.`
     );

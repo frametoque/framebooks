@@ -142,21 +142,21 @@ export async function generateProductSku(tenantId: number, prefix: string = 'SKU
   await ensurePosSchema();
 
   const countRows = await sql`
-    SELECT COUNT(*) as count FROM admin_inventory WHERE tenant_id::text = ${String(tenantId)}
+    SELECT COUNT(*) as count FROM inventory WHERE tenant_id::text = ${String(tenantId)}
   `;
   const count = parseInt(countRows[0]?.count || '0') + 1;
   const cleanPrefix = (prefix || 'SKU').trim().toUpperCase();
 
   let candidate = `${cleanPrefix}-${count.toString().padStart(5, '0')}`;
   let exists = await sql`
-    SELECT id FROM admin_inventory WHERE tenant_id::text = ${String(tenantId)} AND sku = ${candidate} LIMIT 1
+    SELECT id FROM inventory WHERE tenant_id::text = ${String(tenantId)} AND sku = ${candidate} LIMIT 1
   `;
 
   let attempt = 1;
   while (exists.length > 0) {
     candidate = `${cleanPrefix}-${(count + attempt).toString().padStart(5, '0')}`;
     exists = await sql`
-      SELECT id FROM admin_inventory WHERE tenant_id::text = ${String(tenantId)} AND sku = ${candidate} LIMIT 1
+      SELECT id FROM inventory WHERE tenant_id::text = ${String(tenantId)} AND sku = ${candidate} LIMIT 1
     `;
     attempt++;
   }
@@ -194,7 +194,7 @@ export async function recordStockMovements(
       // Pessimistic Row Lock: FOR UPDATE locks row until transaction completes
       const itemRows = await trx`
         SELECT id, item_name, quantity, selling_price, sku
-        FROM admin_inventory
+        FROM inventory
         WHERE id::text = ${String(mov.inventoryId)} AND tenant_id::text = ${String(tenantId)}
         FOR UPDATE
       `;
@@ -217,7 +217,7 @@ export async function recordStockMovements(
 
       // Update inventory table
       await trx`
-        UPDATE admin_inventory
+        UPDATE inventory
         SET quantity = ${newQty},
             status = ${newQty <= 0 ? 'Out of Stock' : 'Available'},
             updated_at = NOW()
@@ -289,14 +289,14 @@ export async function getStockSummary(tenantId: number): Promise<StockSummary> {
       COALESCE(SUM(i.quantity), 0)::float AS total_stock_units,
       COUNT(CASE WHEN i.quantity <= COALESCE(i.reorder_level, 5) THEN 1 END)::int AS low_stock_count,
       COALESCE(SUM(i.quantity * COALESCE(i.selling_price, 0)), 0)::float AS total_stock_value
-    FROM admin_inventory i
+    FROM inventory i
     WHERE (i.tenant_id::text = ${String(tenantId)} OR i.tenant_id IS NULL)
       AND (i.is_asset IS FALSE OR i.is_asset IS NULL)
   `;
 
   const catRows = await sql`
     SELECT DISTINCT i.category
-    FROM admin_inventory i
+    FROM inventory i
     WHERE (i.tenant_id::text = ${String(tenantId)} OR i.tenant_id IS NULL)
       AND (i.is_asset IS FALSE OR i.is_asset IS NULL)
       AND i.category IS NOT NULL 
@@ -361,7 +361,7 @@ export async function getStockProducts(
 
   // Ensure any legacy inventory rows without tenant_id are assigned to this tenant
   await sql`
-    UPDATE admin_inventory 
+    UPDATE inventory 
     SET tenant_id = ${tenantId} 
     WHERE tenant_id IS NULL
   `.catch(() => {});
@@ -396,7 +396,7 @@ export async function getStockProducts(
       i.cost_price, i.selling_price, i.tax_rate, i.unit, i.reorder_level, i.status, i.notes,
       i.created_at, i.updated_at,
       COALESCE(m.sync_status, 'unmapped') AS woo_sync_status
-    FROM admin_inventory i
+    FROM inventory i
     LEFT JOIN woocommerce_product_mappings m 
       ON m.tenant_id::text = i.tenant_id::text AND m.inventory_id::text = i.id::text
     WHERE (i.tenant_id::text = ${String(tenantId)} OR i.tenant_id IS NULL)
@@ -410,7 +410,7 @@ export async function getStockProducts(
 
   const countRows = await sql`
     SELECT COUNT(*) as total
-    FROM admin_inventory i
+    FROM inventory i
     WHERE (i.tenant_id::text = ${String(tenantId)} OR i.tenant_id IS NULL)
       AND (i.is_asset IS FALSE OR i.is_asset IS NULL)
       ${searchFilter}
@@ -461,7 +461,7 @@ export async function findProductByCode(tenantId: number, code: string): Promise
     SELECT 
       id, item_name, category, brand, sku, barcode, quantity,
       cost_price, selling_price, tax_rate, unit, reorder_level, status, notes
-    FROM admin_inventory
+    FROM inventory
     WHERE tenant_id::text = ${String(tenantId)}
       AND (is_asset IS FALSE OR is_asset IS NULL)
       AND (
@@ -515,7 +515,7 @@ export async function getStockMovementHistory(
       m.*,
       i.item_name
     FROM stock_movements m
-    JOIN admin_inventory i ON m.inventory_id = i.id
+    JOIN inventory i ON m.inventory_id = i.id
     WHERE m.tenant_id = ${tenantId}
       AND (${inventoryId || null}::integer IS NULL OR m.inventory_id = ${inventoryId})
     ORDER BY m.created_at DESC

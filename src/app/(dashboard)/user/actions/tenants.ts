@@ -153,7 +153,7 @@ export const getTenantInfo = cache(async function getTenantInfo() {
 
     const userRows = await sql`
       SELECT tenant_id, role 
-      FROM admin_users 
+      FROM users 
       WHERE (id = ${safeId} AND ${safeId} > 0)
          OR (email IS NOT NULL AND LOWER(email) = ${email || ''})
       LIMIT 1
@@ -195,7 +195,7 @@ export const getTenantInfo = cache(async function getTenantInfo() {
     const userRole = rawRole ? (rawRole.toLowerCase() === 'viewer' ? 'Viewer' : rawRole) : null;
     const [tenants, teamMembersCountRows] = await Promise.all([
       sql`SELECT id, name, plan, plan_expires_at, payment_status, logo_url, industry, phone, email, website, address, accent_color FROM tenants WHERE id = ${tenantId}`,
-      sql`SELECT count(*) FROM admin_users WHERE tenant_id = ${tenantId}`
+      sql`SELECT count(*) FROM users WHERE tenant_id = ${tenantId}`
     ]);
     
     const teamMembersCount = parseInt(teamMembersCountRows[0]?.count || '1');
@@ -353,17 +353,17 @@ export async function getTenantUsage() {
     const { userId } = await auth();
     if (!userId) return null;
     
-    const userRows = await sql`SELECT tenant_id FROM admin_users WHERE id = ${Number(userId) || 0}`;
+    const userRows = await sql`SELECT tenant_id FROM users WHERE id = ${Number(userId) || 0}`;
     if (!userRows || userRows.length === 0) return null;
     
     const tenantId = userRows[0].tenant_id;
     
     const [invoices, quotations, incomes, expenses, clients, accounts, tenantRows] = await Promise.all([
       sql`SELECT count(*) FROM invoices WHERE tenant_id = ${tenantId}`,
-      sql`SELECT count(*) FROM admin_quotations WHERE tenant_id = ${tenantId}`,
-      sql`SELECT count(*) FROM admin_incomes WHERE tenant_id = ${tenantId}`,
-      sql`SELECT count(*) FROM admin_expenses WHERE tenant_id = ${tenantId}`,
-      sql`SELECT count(*) FROM admin_clients WHERE tenant_id = ${tenantId}`,
+      sql`SELECT count(*) FROM quotations WHERE tenant_id = ${tenantId}`,
+      sql`SELECT count(*) FROM incomes WHERE tenant_id = ${tenantId}`,
+      sql`SELECT count(*) FROM expenses WHERE tenant_id = ${tenantId}`,
+      sql`SELECT count(*) FROM clients WHERE tenant_id = ${tenantId}`,
       sql`SELECT count(*) FROM accounts WHERE tenant_id = ${tenantId}`,
       sql`SELECT lifetime_invoices, lifetime_quotations, lifetime_incomes, lifetime_expenses, lifetime_clients, lifetime_accounts FROM tenants WHERE id = ${tenantId}`,
     ]);
@@ -411,7 +411,7 @@ export async function getAuditLogs() {
     const { userId } = await auth();
     if (!userId) return { success: false, logs: [] };
     
-    const userRows = await sql`SELECT tenant_id FROM admin_users WHERE id = ${Number(userId) || 0}`;
+    const userRows = await sql`SELECT tenant_id FROM users WHERE id = ${Number(userId) || 0}`;
     if (!userRows || userRows.length === 0) return { success: false, logs: [] };
     
     const tenantId = userRows[0].tenant_id;
@@ -439,7 +439,7 @@ export async function getCurrentUserRole() {
     const numId = Number(userId) || 0;
     const safeId = (numId > 0 && numId < 2147483647) ? numId : 0;
     const rows = await sql`
-      SELECT role FROM admin_users 
+      SELECT role FROM users 
       WHERE (id = ${safeId} AND ${safeId} > 0)
          OR (email IS NOT NULL AND LOWER(email) = ${email || ''})
       LIMIT 1
@@ -456,7 +456,7 @@ export async function getTeamMembers() {
     const { userId } = await auth();
     if (!userId) return { success: false, members: [] };
     
-    const userRows = await sql`SELECT tenant_id FROM admin_users WHERE id = ${Number(userId) || 0}`;
+    const userRows = await sql`SELECT tenant_id FROM users WHERE id = ${Number(userId) || 0}`;
     if (!userRows || userRows.length === 0) return { success: false, members: [] };
     
     const tenantId = userRows[0].tenant_id;
@@ -468,14 +468,14 @@ export async function getTeamMembers() {
     const [activeMembers, invitedMembers] = await Promise.all([
       sql`
         SELECT id, email, full_name, role, created_at, avatar_url, pos_manager_code
-        FROM admin_users
+        FROM users
         WHERE tenant_id = ${tenantId} AND deleted_at IS NULL
         ORDER BY created_at ASC
       `,
       sql`
         SELECT u.id, u.email, u.full_name, ti.role, ti.created_at, u.avatar_url, u.pos_manager_code
         FROM team_invitations ti
-        JOIN admin_users u ON LOWER(ti.email) = LOWER(u.email)
+        JOIN users u ON LOWER(ti.email) = LOWER(u.email)
         WHERE ti.tenant_id = ${tenantId.toString()} AND ti.status = 'accepted' AND u.deleted_at IS NULL
         ORDER BY ti.created_at ASC
       `
@@ -502,7 +502,7 @@ export async function getTeamMembers() {
       } else {
         if (memberMap.has(m.id)) {
           const cur = memberMap.get(m.id);
-          // Prefer tenant invitation assigned role over generic admin_users role
+          // Prefer tenant invitation assigned role over generic users role
           memberMap.set(m.id, {
             ...cur,
             role: m.role || cur.role,
@@ -540,15 +540,15 @@ export async function updateTeamMemberRole(memberId: number, newRole: string) {
     const tenantRow = await sql`SELECT owner_email FROM tenants WHERE id = ${tenantId} LIMIT 1`;
     const ownerEmail = tenantRow[0]?.owner_email?.trim().toLowerCase();
     
-    const targetRow = await sql`SELECT id, role, email FROM admin_users WHERE id = ${memberId}`;
+    const targetRow = await sql`SELECT id, role, email FROM users WHERE id = ${memberId}`;
     if (targetRow.length === 0) return { success: false, error: "Member not found" };
 
     if (ownerEmail && targetRow[0].email?.trim().toLowerCase() === ownerEmail) {
       return { success: false, error: "Cannot change workspace Owner role" };
     }
 
-    // Update in admin_users if currently active on this tenant
-    await sql`UPDATE admin_users SET role = ${newRole} WHERE id = ${memberId} AND tenant_id = ${tenantId}`;
+    // Update in users if currently active on this tenant
+    await sql`UPDATE users SET role = ${newRole} WHERE id = ${memberId} AND tenant_id = ${tenantId}`;
 
     // Also update in team_invitations for this tenant so their role persists when switching workspaces
     await sql`
@@ -580,7 +580,7 @@ export async function removeTeamMember(memberId: number) {
     const tenantRow = await sql`SELECT owner_email FROM tenants WHERE id = ${tenantId} LIMIT 1`;
     const ownerEmail = tenantRow[0]?.owner_email?.trim().toLowerCase();
 
-    const targetRow = await sql`SELECT id, role, email FROM admin_users WHERE id = ${memberId}`;
+    const targetRow = await sql`SELECT id, role, email FROM users WHERE id = ${memberId}`;
     if (targetRow.length === 0) return { success: false, error: "Member not found" };
 
     if (ownerEmail && targetRow[0].email?.trim().toLowerCase() === ownerEmail) {
@@ -593,7 +593,7 @@ export async function removeTeamMember(memberId: number) {
     `;
 
     await sql`
-      UPDATE admin_users 
+      UPDATE users 
       SET tenant_id = (SELECT id FROM tenants WHERE LOWER(owner_email) = LOWER(${targetRow[0].email}) LIMIT 1),
           role = 'owner'
       WHERE id = ${memberId} AND tenant_id = ${tenantId}
@@ -615,7 +615,7 @@ export async function leaveTeam() {
     const { userId } = await auth();
     if (!userId) return { success: false, error: "Unauthorized" };
 
-    const userRows = await sql`SELECT id, tenant_id, role, email FROM admin_users WHERE id = ${Number(userId) || 0}`;
+    const userRows = await sql`SELECT id, tenant_id, role, email FROM users WHERE id = ${Number(userId) || 0}`;
     if (userRows.length === 0) return { success: false, error: "Not found" };
     
     if (userRows[0].role === 'owner' || userRows[0].role === 'Super Admin') {
@@ -634,7 +634,7 @@ export async function leaveTeam() {
     `;
     const newTenantId = newWorkspace[0].id;
 
-    await sql`UPDATE admin_users SET tenant_id = ${newTenantId}, role = 'owner' WHERE id = ${Number(userId) || 0}`;
+    await sql`UPDATE users SET tenant_id = ${newTenantId}, role = 'owner' WHERE id = ${Number(userId) || 0}`;
     
     await logSystemAction(`Team member left: ${email}`);
     
@@ -651,14 +651,14 @@ export async function resetWorkspace() {
     if (rbacError || !context) return { success: false, error: rbacError };
     const { tenantId, userId, sql } = context;
 
-    await sql`DELETE FROM admin_incomes WHERE tenant_id = ${tenantId}`;
-    await sql`DELETE FROM admin_expenses WHERE tenant_id = ${tenantId}`;
-    await sql`DELETE FROM admin_scheduled_expenses WHERE tenant_id = ${tenantId}`;
+    await sql`DELETE FROM incomes WHERE tenant_id = ${tenantId}`;
+    await sql`DELETE FROM expenses WHERE tenant_id = ${tenantId}`;
+    await sql`DELETE FROM scheduled_expenses WHERE tenant_id = ${tenantId}`;
     await sql`DELETE FROM invoices WHERE tenant_id = ${tenantId}`;
-    await sql`DELETE FROM admin_quotations WHERE tenant_id = ${tenantId}`;
-    await sql`DELETE FROM admin_clients WHERE tenant_id = ${tenantId}`;
-    await sql`DELETE FROM admin_inventory WHERE tenant_id = ${tenantId}`;
-    await sql`DELETE FROM admin_transfers WHERE tenant_id = ${tenantId}`;
+    await sql`DELETE FROM quotations WHERE tenant_id = ${tenantId}`;
+    await sql`DELETE FROM clients WHERE tenant_id = ${tenantId}`;
+    await sql`DELETE FROM inventory WHERE tenant_id = ${tenantId}`;
+    await sql`DELETE FROM transfers WHERE tenant_id = ${tenantId}`;
     await sql`DELETE FROM accounts WHERE tenant_id = ${tenantId}`;
 
     await logSystemAction(`Reset Workspace: deleted all records`);
@@ -676,14 +676,14 @@ export async function deleteWorkspace() {
     if (rbacError || !context) return { success: false, error: rbacError };
     const { tenantId, userId, sql } = context;
 
-    await sql`DELETE FROM admin_incomes WHERE tenant_id = ${tenantId}`;
-    await sql`DELETE FROM admin_expenses WHERE tenant_id = ${tenantId}`;
-    await sql`DELETE FROM admin_scheduled_expenses WHERE tenant_id = ${tenantId}`;
+    await sql`DELETE FROM incomes WHERE tenant_id = ${tenantId}`;
+    await sql`DELETE FROM expenses WHERE tenant_id = ${tenantId}`;
+    await sql`DELETE FROM scheduled_expenses WHERE tenant_id = ${tenantId}`;
     await sql`DELETE FROM invoices WHERE tenant_id = ${tenantId}`;
-    await sql`DELETE FROM admin_quotations WHERE tenant_id = ${tenantId}`;
-    await sql`DELETE FROM admin_clients WHERE tenant_id = ${tenantId}`;
-    await sql`DELETE FROM admin_inventory WHERE tenant_id = ${tenantId}`;
-    await sql`DELETE FROM admin_transfers WHERE tenant_id = ${tenantId}`;
+    await sql`DELETE FROM quotations WHERE tenant_id = ${tenantId}`;
+    await sql`DELETE FROM clients WHERE tenant_id = ${tenantId}`;
+    await sql`DELETE FROM inventory WHERE tenant_id = ${tenantId}`;
+    await sql`DELETE FROM transfers WHERE tenant_id = ${tenantId}`;
     await sql`DELETE FROM accounts WHERE tenant_id = ${tenantId}`;
     await sql`DELETE FROM audit_logs WHERE tenant_id = ${tenantId}`;
 
@@ -694,9 +694,9 @@ export async function deleteWorkspace() {
     `;
     const newTenantId = newWorkspace[0].id;
 
-    await sql`UPDATE admin_users SET tenant_id = ${newTenantId}, role = 'owner' WHERE id = ${Number(userId) || 0}`;
+    await sql`UPDATE users SET tenant_id = ${newTenantId}, role = 'owner' WHERE id = ${Number(userId) || 0}`;
     
-    await sql`DELETE FROM admin_users WHERE tenant_id = ${tenantId}`;
+    await sql`DELETE FROM users WHERE tenant_id = ${tenantId}`;
     await sql`DELETE FROM tenants WHERE id = ${tenantId}`;
 
     return { success: true };
@@ -711,14 +711,14 @@ export async function deletePersonalAccount() {
     const { userId } = await auth();
     if (!userId) return { success: false, error: "Unauthorized" };
 
-    const userRows = await sql`SELECT id, tenant_id, role, email FROM admin_users WHERE id = ${Number(userId) || 0}`;
+    const userRows = await sql`SELECT id, tenant_id, role, email FROM users WHERE id = ${Number(userId) || 0}`;
     if (userRows.length === 0) return { success: false, error: "Not found" };
     
     if (userRows[0].role === 'owner' || userRows[0].role === 'Super Admin') {
       return { success: false, error: "Workspace owner cannot delete their personal account. Transfer ownership or delete the workspace first." };
     }
 
-    await sql`DELETE FROM admin_users WHERE id = ${Number(userId) || 0}`;
+    await sql`DELETE FROM users WHERE id = ${Number(userId) || 0}`;
 
     return { success: true };
   } catch (e) {
@@ -733,21 +733,21 @@ export async function transferOwnership(newOwnerId: string) {
     if (rbacError || !context) return { success: false, error: rbacError };
     const { tenantId, userId, sql } = context;
 
-    const userRows = await sql`SELECT role FROM admin_users WHERE id = ${Number(userId) || 0} AND tenant_id = ${tenantId}`;
+    const userRows = await sql`SELECT role FROM users WHERE id = ${Number(userId) || 0} AND tenant_id = ${tenantId}`;
     if (userRows.length === 0 || (userRows[0].role !== 'owner' && userRows[0].role !== 'Super Admin')) {
       return { success: false, error: "Only the owner can transfer ownership." };
     }
 
-    const targetRows = await sql`SELECT id, email FROM admin_users WHERE id = ${newOwnerId} AND tenant_id = ${tenantId}`;
+    const targetRows = await sql`SELECT id, email FROM users WHERE id = ${newOwnerId} AND tenant_id = ${tenantId}`;
     if (targetRows.length === 0) {
       return { success: false, error: "Selected user not found in this workspace." };
     }
 
     // Demote current owner to Admin
-    await sql`UPDATE admin_users SET role = 'Admin' WHERE id = ${Number(userId) || 0} AND tenant_id = ${tenantId}`;
+    await sql`UPDATE users SET role = 'Admin' WHERE id = ${Number(userId) || 0} AND tenant_id = ${tenantId}`;
     
     // Promote new user to owner
-    await sql`UPDATE admin_users SET role = 'owner' WHERE id = ${newOwnerId} AND tenant_id = ${tenantId}`;
+    await sql`UPDATE users SET role = 'owner' WHERE id = ${newOwnerId} AND tenant_id = ${tenantId}`;
     await sql`UPDATE tenants SET owner_email = ${targetRows[0].email} WHERE id = ${tenantId}`;
 
     await logSystemAction(`Transferred ownership to ${targetRows[0].email}`);
@@ -767,7 +767,7 @@ export async function deleteTeamInvitation(invitationId: number) {
     const { userId } = await auth();
     if (!userId) return { success: false, error: "Unauthorized" };
 
-    const userRows = await sql`SELECT tenant_id FROM admin_users WHERE id = ${Number(userId) || 0}`;
+    const userRows = await sql`SELECT tenant_id FROM users WHERE id = ${Number(userId) || 0}`;
     if (!userRows || userRows.length === 0) return { success: false, error: "User not found" };
     const tenantId = userRows[0].tenant_id;
 
@@ -822,7 +822,7 @@ export async function getUserBusinesses(): Promise<UserBusinessesResult> {
 
     const userRows = await sql`
       SELECT id, tenant_id, role 
-      FROM admin_users 
+      FROM users 
       WHERE LOWER(email) = ${email} 
       LIMIT 1
     `;
@@ -951,7 +951,7 @@ export async function switchActiveTenant(targetTenantId: number) {
     } else if (invite.length > 0) {
       newRole = invite[0].role || 'Viewer';
     } else {
-      const existing = await sql`SELECT role FROM admin_users WHERE tenant_id = ${targetTenantId} AND LOWER(email) = ${email} LIMIT 1`;
+      const existing = await sql`SELECT role FROM users WHERE tenant_id = ${targetTenantId} AND LOWER(email) = ${email} LIMIT 1`;
       if (existing.length === 0) {
         return { success: false, error: "You do not have access to this business profile." };
       }
@@ -959,7 +959,7 @@ export async function switchActiveTenant(targetTenantId: number) {
     }
 
     await sql`
-      UPDATE admin_users 
+      UPDATE users 
       SET tenant_id = ${targetTenantId}, role = ${newRole} 
       WHERE LOWER(email) = ${email}
     `;
@@ -1013,7 +1013,7 @@ export async function respondToTeamInvitation(invitationId: number, action: 'acc
     if (action === 'accept') {
       await sql`UPDATE team_invitations SET status = 'accepted' WHERE id = ${invitationId}`;
       await sql`
-        UPDATE admin_users 
+        UPDATE users 
         SET tenant_id = ${tenantId}, role = ${role} 
         WHERE LOWER(email) = ${email}
       `;
@@ -1063,16 +1063,16 @@ export async function createOwnedBusinessProfile(name: string, currency: string 
     `;
     const newTenantId = newTenant[0].id;
 
-    const userRows = await sql`SELECT id FROM admin_users WHERE LOWER(email) = ${email} LIMIT 1`;
+    const userRows = await sql`SELECT id FROM users WHERE LOWER(email) = ${email} LIMIT 1`;
     if (userRows.length > 0) {
       await sql`
-        UPDATE admin_users 
+        UPDATE users 
         SET tenant_id = ${newTenantId}, role = 'owner' 
         WHERE id = ${userRows[0].id}
       `;
     } else {
       await sql`
-        INSERT INTO admin_users (email, full_name, tenant_id, role, created_at)
+        INSERT INTO users (email, full_name, tenant_id, role, created_at)
         VALUES (${email}, ${fullName}, ${newTenantId}, 'owner', NOW())
       `;
     }
@@ -1095,7 +1095,7 @@ export async function getTenantAccent(): Promise<{ accentColor: string | null; c
     const numId = Number(userId) || 0;
     const userRows = await sql`
       SELECT tenant_id, role 
-      FROM admin_users 
+      FROM users 
       WHERE (id = ${numId} AND ${numId} > 0)
          OR (email IS NOT NULL AND LOWER(email) = ${email || ''})
       LIMIT 1
@@ -1143,7 +1143,7 @@ export async function updateTenantAccent(accentColor: string | null): Promise<{ 
     const numId = Number(userId) || 0;
     const userRows = await sql`
       SELECT tenant_id, role 
-      FROM admin_users 
+      FROM users 
       WHERE (id = ${numId} AND ${numId} > 0)
          OR (email IS NOT NULL AND LOWER(email) = ${email || ''})
       LIMIT 1

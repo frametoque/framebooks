@@ -22,9 +22,9 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { fullName, phone, company, website, address } = body;
 
-    // Update admin_users strictly for the authenticated user
+    // Update users strictly for the authenticated user
     await sql`
-      UPDATE admin_users
+      UPDATE users
       SET
         full_name  = COALESCE(NULLIF(${fullName || ''}, ''), full_name),
         phone      = COALESCE(${phone || null}, phone),
@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     // Check if client exists by email strictly scoped to tenant
     const byEmail = tenantId
       ? await sql`
-          SELECT id FROM admin_clients 
+          SELECT id FROM clients 
           WHERE LOWER(email) = ${email} AND tenant_id = ${tenantId}
           LIMIT 1
         `
@@ -47,7 +47,7 @@ export async function POST(request: Request) {
     let result;
     if (byEmail.length > 0) {
       result = await sql`
-        UPDATE admin_clients
+        UPDATE clients
         SET
           full_name  = COALESCE(NULLIF(${fullName || ''}, ''), full_name),
           phone      = COALESCE(${phone || null}, phone),
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
     } else {
       const clientId = 'C-' + Date.now();
       result = await sql`
-        INSERT INTO admin_clients (
+        INSERT INTO clients (
           id, email, full_name,
           phone, company, website, address,
           active, created_at, updated_at, tenant_id

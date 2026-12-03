@@ -31,7 +31,7 @@ export const getAdminUser = cache(async (): Promise<CurrentAdmin | null> => {
       if (payload?.id) {
         const rows = await sql`
           SELECT id, email, full_name, system_role, is_banned, deleted_at, avatar_url
-          FROM admin_users
+          FROM platform_admins
           WHERE id = ${payload.id}
           LIMIT 1
         `;
@@ -56,21 +56,31 @@ export const getAdminUser = cache(async (): Promise<CurrentAdmin | null> => {
     console.error("[getAdminUser] Token check error:", err);
   }
 
-  // 2. Fallback to NextAuth session if present with staff role
+  // 2. Fallback to NextAuth session if present and listed in platform_admins
   try {
     const session = await getServerSession(authOptions);
     if (session?.user?.email) {
-      const u = session.user as any;
-      const role = (u.systemRole || 'user') as AdminRole;
+      const cleanEmail = session.user.email.trim().toLowerCase();
+      const rows = await sql`
+        SELECT id, email, full_name, system_role, is_banned, deleted_at, avatar_url
+        FROM platform_admins
+        WHERE LOWER(email) = ${cleanEmail}
+        LIMIT 1
+      `;
 
-      if (!u.isBanned && isStaffRole(role)) {
-        return {
-          id: u.dbId || Number(session.user.id) || 1,
-          email: session.user.email,
-          name: session.user.name || 'Admin',
-          systemRole: role,
-          image: session.user.image || undefined,
-        };
+      if (rows.length > 0) {
+        const user = rows[0];
+        const role = (user.system_role || 'user') as AdminRole;
+
+        if (!user.is_banned && !user.deleted_at && isStaffRole(role)) {
+          return {
+            id: user.id,
+            email: user.email,
+            name: user.full_name || session.user.name || 'Admin',
+            systemRole: role,
+            image: user.avatar_url || session.user.image || undefined,
+          };
+        }
       }
     }
   } catch {}

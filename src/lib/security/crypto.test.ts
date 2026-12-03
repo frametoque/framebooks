@@ -52,7 +52,7 @@ test("Crypto Module: Tenant isolation (Tenant B cannot decrypt Tenant A cipherte
 test("Crypto Module: Tamper detection (Corrupted ciphertext or auth tag fails)", () => {
   const context = {
     tenantId: 5,
-    table: "admin_clients",
+    table: "clients",
     column: "phone",
     recordId: 42,
   };
@@ -93,7 +93,7 @@ test("Crypto Module: Row swap detection (Ciphertext cannot be copied to another 
 test("Crypto Module: Unique nonces produce different ciphertexts for same plaintext", () => {
   const context = {
     tenantId: 5,
-    table: "admin_clients",
+    table: "clients",
     column: "phone",
     recordId: 10,
   };
@@ -123,6 +123,23 @@ test("Crypto Module: Blind index consistency and normalization", () => {
   // Different tenant gets different blind index
   const idxTenant8 = blindIndex(phone1, 8);
   assert.notEqual(idx1, idxTenant8, "Tenant isolation must apply to blind indexes");
+});
+
+test("Crypto Module: Legacy table AAD fallback decrypts pre-rename ciphertexts", () => {
+  const legacyEncrypted = encryptField("0775551234", {
+    tenantId: 5,
+    table: "admin_clients",
+    column: "phone",
+    recordId: 99,
+  });
+
+  const decrypted = decryptField(legacyEncrypted, {
+    tenantId: 5,
+    table: "clients",
+    column: "phone",
+    recordId: 99,
+  });
+  assert.equal(decrypted, "0775551234");
 });
 
 test("Crypto Module: Masking helper", () => {

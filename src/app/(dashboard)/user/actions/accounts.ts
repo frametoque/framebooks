@@ -99,14 +99,14 @@ export async function getAccounts(startDate?: string, endDate?: string) {
     transfersOutPeriod,
     transfersInPeriod
   ] = await Promise.all([
-    sql`SELECT account_id, SUM(amount) as total FROM admin_incomes WHERE account_id IS NOT NULL AND tenant_id = ${tenantId} GROUP BY account_id`,
-    sql`SELECT account_id, SUM(amount) as total FROM admin_expenses WHERE account_id IS NOT NULL AND tenant_id = ${tenantId} GROUP BY account_id`,
-    sql`SELECT source_account_id as account_id, SUM(amount) as total FROM admin_transfers WHERE source_account_id IS NOT NULL AND tenant_id = ${tenantId} GROUP BY source_account_id`,
-    sql`SELECT destination_account_id as account_id, SUM(amount) as total FROM admin_transfers WHERE destination_account_id IS NOT NULL AND tenant_id = ${tenantId} GROUP BY destination_account_id`,
-    sql`SELECT account_id, SUM(amount) as total FROM admin_incomes WHERE account_id IS NOT NULL AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId} GROUP BY account_id`,
-    sql`SELECT account_id, SUM(amount) as total FROM admin_expenses WHERE account_id IS NOT NULL AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId} GROUP BY account_id`,
-    sql`SELECT source_account_id as account_id, SUM(amount) as total FROM admin_transfers WHERE source_account_id IS NOT NULL AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId} GROUP BY source_account_id`,
-    sql`SELECT destination_account_id as account_id, SUM(amount) as total FROM admin_transfers WHERE destination_account_id IS NOT NULL AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId} GROUP BY destination_account_id`
+    sql`SELECT account_id, SUM(amount) as total FROM incomes WHERE account_id IS NOT NULL AND tenant_id = ${tenantId} GROUP BY account_id`,
+    sql`SELECT account_id, SUM(amount) as total FROM expenses WHERE account_id IS NOT NULL AND tenant_id = ${tenantId} GROUP BY account_id`,
+    sql`SELECT source_account_id as account_id, SUM(amount) as total FROM transfers WHERE source_account_id IS NOT NULL AND tenant_id = ${tenantId} GROUP BY source_account_id`,
+    sql`SELECT destination_account_id as account_id, SUM(amount) as total FROM transfers WHERE destination_account_id IS NOT NULL AND tenant_id = ${tenantId} GROUP BY destination_account_id`,
+    sql`SELECT account_id, SUM(amount) as total FROM incomes WHERE account_id IS NOT NULL AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId} GROUP BY account_id`,
+    sql`SELECT account_id, SUM(amount) as total FROM expenses WHERE account_id IS NOT NULL AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId} GROUP BY account_id`,
+    sql`SELECT source_account_id as account_id, SUM(amount) as total FROM transfers WHERE source_account_id IS NOT NULL AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId} GROUP BY source_account_id`,
+    sql`SELECT destination_account_id as account_id, SUM(amount) as total FROM transfers WHERE destination_account_id IS NOT NULL AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId} GROUP BY destination_account_id`
   ]);
 
   const toDict = (arr: any[]) => arr.reduce((acc, row) => ({ ...acc, [row.account_id]: parseFloat(row.total || "0") }), {});
@@ -276,7 +276,7 @@ export async function transferCash(data: { date: string; sourceAccountId: number
   }
 
   await sql`
-    INSERT INTO admin_transfers (date, source_account_id, destination_account_id, amount, description, tenant_id)
+    INSERT INTO transfers (date, source_account_id, destination_account_id, amount, description, tenant_id)
     VALUES (${data.date}, ${data.sourceAccountId}, ${data.destinationAccountId}, ${data.amount}, ${data.description}, ${tenantId})
   `;
   await logSystemAction(`Transferred LKR ${data.amount} between accounts`);
@@ -289,7 +289,7 @@ export async function getTransfers() {
            t.source_account_id, t.destination_account_id,
            sa.name as source_account_name,
            da.name as destination_account_name
-    FROM admin_transfers t
+    FROM transfers t
     LEFT JOIN accounts sa ON t.source_account_id = sa.id AND sa.tenant_id = ${tenantId}
     LEFT JOIN accounts da ON t.destination_account_id = da.id AND da.tenant_id = ${tenantId}
     WHERE t.tenant_id = ${tenantId}
@@ -314,7 +314,7 @@ export async function updateTransfer(id: number, data: { date: string; sourceAcc
 
   const tenantId = await getTenantId();
   await sql`
-    UPDATE admin_transfers
+    UPDATE transfers
     SET date = ${data.date}, source_account_id = ${data.sourceAccountId}, destination_account_id = ${data.destinationAccountId}, amount = ${data.amount}, description = ${data.description}
     WHERE id = ${id} AND tenant_id = ${tenantId}
   `;
@@ -326,7 +326,7 @@ export async function deleteTransfer(id: number) {
   if (rbacError) throw new Error(rbacError);
 
   const tenantId = await getTenantId();
-  await sql`DELETE FROM admin_transfers WHERE id = ${id} AND tenant_id = ${tenantId}`;
+  await sql`DELETE FROM transfers WHERE id = ${id} AND tenant_id = ${tenantId}`;
   await logSystemAction(`Undid a cash transfer`);
 }
 
@@ -342,18 +342,18 @@ export async function getLedger(accountId: number | null, startDate?: string, en
         SELECT i.date, 
                CASE WHEN c.full_name IS NOT NULL THEN COALESCE(i.description, 'Income') || ' - ' || c.full_name ELSE COALESCE(i.description, 'Income') END as description, 
                'Income' as ref_type, i.id as ref_id, i.account_id, NULL::integer as related_account_id, i.amount as debit, 0 as credit, i.created_at
-        FROM admin_incomes i
-        LEFT JOIN admin_clients c ON i.client_id = c.id AND c.tenant_id = ${tenantId}
+        FROM incomes i
+        LEFT JOIN clients c ON i.client_id = c.id AND c.tenant_id = ${tenantId}
         WHERE i.date >= ${start}::timestamp AND i.date <= (${end} || ' 23:59:59.999')::timestamp AND i.tenant_id = ${tenantId}
         UNION ALL
         SELECT date, description, 'Expense' as ref_type, id as ref_id, account_id, NULL::integer as related_account_id, 0 as debit, amount as credit, created_at
-        FROM admin_expenses WHERE date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId}
+        FROM expenses WHERE date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId}
         UNION ALL
         SELECT date, description, 'Transfer Out' as ref_type, id as ref_id, source_account_id as account_id, destination_account_id as related_account_id, 0 as debit, amount as credit, created_at
-        FROM admin_transfers WHERE date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId}
+        FROM transfers WHERE date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId}
         UNION ALL
         SELECT date, description, 'Transfer In' as ref_type, id as ref_id, destination_account_id as account_id, source_account_id as related_account_id, amount as debit, 0 as credit, created_at
-        FROM admin_transfers WHERE date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId}
+        FROM transfers WHERE date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId}
       )
       SELECT * FROM unified WHERE account_id = ${accountId} ORDER BY date ASC, created_at ASC, ref_type ASC
     `;
@@ -363,15 +363,15 @@ export async function getLedger(accountId: number | null, startDate?: string, en
         SELECT i.date, 
                CASE WHEN c.full_name IS NOT NULL THEN COALESCE(i.description, 'Income') || ' - ' || c.full_name ELSE COALESCE(i.description, 'Income') END as description, 
                'Income' as ref_type, i.id as ref_id, i.account_id, NULL::integer as related_account_id, i.amount as debit, 0 as credit, i.created_at
-        FROM admin_incomes i
-        LEFT JOIN admin_clients c ON i.client_id = c.id AND c.tenant_id = ${tenantId}
+        FROM incomes i
+        LEFT JOIN clients c ON i.client_id = c.id AND c.tenant_id = ${tenantId}
         WHERE i.date >= ${start}::timestamp AND i.date <= (${end} || ' 23:59:59.999')::timestamp AND i.tenant_id = ${tenantId}
         UNION ALL
         SELECT date, description, 'Expense' as ref_type, id as ref_id, account_id, NULL::integer as related_account_id, 0 as debit, amount as credit, created_at
-        FROM admin_expenses WHERE date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId}
+        FROM expenses WHERE date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId}
         UNION ALL
         SELECT date, description, 'Transfer' as ref_type, id as ref_id, source_account_id as account_id, destination_account_id as related_account_id, amount as debit, amount as credit, created_at
-        FROM admin_transfers WHERE date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId}
+        FROM transfers WHERE date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp AND tenant_id = ${tenantId}
       )
       SELECT * FROM unified ORDER BY date ASC, created_at ASC, ref_type ASC
     `;

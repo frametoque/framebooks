@@ -70,7 +70,7 @@ export default function EditQuotationPage() {
     company: "",
     userEmail: "",
     phone: "",
-    // billing address is sourced from admin_clients / users — written back on save
+    // billing address is sourced from clients / users — written back on save
     billingAddress: "",
     projectName: "",
     description: "",

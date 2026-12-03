@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
 
     // 1. Resolve user and tenant
     const userRows = await sql`
-      SELECT id, email, full_name, tenant_id FROM admin_users 
+      SELECT id, email, full_name, tenant_id FROM users 
       WHERE (id = ${numId} AND ${numId} > 0) OR (email IS NOT NULL AND LOWER(email) = ${email})
       LIMIT 1
     `;
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
         const hasAccess = await sql`
           SELECT id FROM tenants WHERE id = ${candidateId} AND LOWER(owner_email) = ${email}
           UNION
-          SELECT id FROM admin_users WHERE tenant_id = ${candidateId} AND ((id = ${numId} AND ${numId} > 0) OR LOWER(email) = ${email})
+          SELECT id FROM users WHERE tenant_id = ${candidateId} AND ((id = ${numId} AND ${numId} > 0) OR LOWER(email) = ${email})
           LIMIT 1
         `;
         if (hasAccess.length > 0) {

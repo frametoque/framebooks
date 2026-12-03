@@ -43,7 +43,7 @@ export async function POST(req: Request) {
     }
 
     // 2. Check if user already exists in the system
-    const targetUserRows = await sql`SELECT id FROM admin_users WHERE email = ${email}`;
+    const targetUserRows = await sql`SELECT id FROM users WHERE email = ${email}`;
     const userExists = targetUserRows && targetUserRows.length > 0;
 
     // 3. Check if an invitation already exists
@@ -75,7 +75,7 @@ export async function POST(req: Request) {
     // 5. Send team invitation email
     try {
       const tenantRows = await sql`SELECT name FROM tenants WHERE id = ${tenantId} LIMIT 1`;
-      const userRows = await sql`SELECT full_name, email FROM admin_users WHERE id = ${userId} LIMIT 1`;
+      const userRows = await sql`SELECT full_name, email FROM users WHERE id = ${userId} LIMIT 1`;
       const businessName = tenantRows[0]?.name || "their workspace";
       const inviterName = userRows[0]?.full_name || "A team member";
       const baseUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.NEXTAUTH_URL || "https://books.frametoque.com";

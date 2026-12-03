@@ -29,7 +29,7 @@ export default async function PosClientPage({
       const email = session.user.email.toLowerCase();
       const requestedId = resolvedParams.tenantId ? Number(resolvedParams.tenantId) : null;
 
-      // Check if user has access to the requested tenant, or fallback to active admin_users tenant
+      // Check if user has access to the requested tenant, or fallback to active users tenant
       let matchingTenant: any = null;
       if (requestedId) {
         const accessRows = await sql`
@@ -39,7 +39,7 @@ export default async function PosClientPage({
             AND (
               LOWER(t.owner_email) = ${email}
               OR EXISTS (SELECT 1 FROM team_invitations ti WHERE ti.tenant_id = ${requestedId.toString()} AND LOWER(ti.email) = ${email} AND ti.status = 'accepted')
-              OR EXISTS (SELECT 1 FROM admin_users au WHERE au.tenant_id = ${requestedId} AND LOWER(au.email) = ${email})
+              OR EXISTS (SELECT 1 FROM users au WHERE au.tenant_id = ${requestedId} AND LOWER(au.email) = ${email})
             )
           LIMIT 1
         `;
@@ -51,7 +51,7 @@ export default async function PosClientPage({
       if (!matchingTenant) {
         const userRows = await sql`
           SELECT u.tenant_id, t.name as tenant_name, t.logo_url as tenant_logo_url, t.accent_color as tenant_accent_color
-          FROM admin_users u
+          FROM users u
           JOIN tenants t ON u.tenant_id = t.id
           WHERE LOWER(u.email) = ${email}
           LIMIT 1

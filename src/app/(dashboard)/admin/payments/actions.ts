@@ -42,7 +42,7 @@ export async function getPaymentsList({
     FROM payments p
     LEFT JOIN plans pl ON p.plan_id = pl.id
     LEFT JOIN tenants t ON p.tenant_id = t.id
-    LEFT JOIN admin_users u ON p.user_id = u.id
+    LEFT JOIN users u ON p.user_id = u.id
     WHERE (${searchPattern}::text IS NULL 
            OR p.provider_reference ILIKE ${searchPattern} 
            OR t.owner_email ILIKE ${searchPattern} 
@@ -61,7 +61,7 @@ export async function getPaymentsList({
     FROM payments p
     LEFT JOIN plans pl ON p.plan_id = pl.id
     LEFT JOIN tenants t ON p.tenant_id = t.id
-    LEFT JOIN admin_users u ON p.user_id = u.id
+    LEFT JOIN users u ON p.user_id = u.id
     WHERE (${searchPattern}::text IS NULL 
            OR p.provider_reference ILIKE ${searchPattern} 
            OR t.owner_email ILIKE ${searchPattern} 
@@ -438,7 +438,7 @@ export async function getPaymentDetail(paymentId: number) {
     FROM payments p
     LEFT JOIN plans pl ON p.plan_id = pl.id
     LEFT JOIN tenants t ON p.tenant_id = t.id
-    LEFT JOIN admin_users u ON p.user_id = u.id
+    LEFT JOIN users u ON p.user_id = u.id
     LEFT JOIN subscriptions s ON p.subscription_id = s.id
     WHERE p.id = ${paymentId}
     LIMIT 1

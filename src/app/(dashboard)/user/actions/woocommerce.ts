@@ -803,7 +803,7 @@ export async function syncAllWooProductsAction(): Promise<{
 
     const existingFbItems = await sql`
       SELECT id, item_name, sku, quantity, selling_price
-      FROM admin_inventory
+      FROM inventory
       WHERE (tenant_id::text = ${String(tenantId)} OR tenant_id IS NULL)
     `;
     const fbBySku = new Map<string, any>();
@@ -834,7 +834,7 @@ export async function syncAllWooProductsAction(): Promise<{
         targetInventoryId = Number(existingMapping.inventory_id);
 
         await sql`
-          UPDATE admin_inventory SET
+          UPDATE inventory SET
             item_name = ${name},
             sku = ${cleanSku},
             category = ${category},
@@ -873,7 +873,7 @@ export async function syncAllWooProductsAction(): Promise<{
           targetInventoryId = Number(matchedFbBySku.id);
 
           await sql`
-            UPDATE admin_inventory SET
+            UPDATE inventory SET
               item_name = ${name},
               category = ${category},
               selling_price = ${price},
@@ -913,7 +913,7 @@ export async function syncAllWooProductsAction(): Promise<{
         } else {
           // New product from WooCommerce: import into FrameBooks
           const insertRes = await sql`
-            INSERT INTO admin_inventory (
+            INSERT INTO inventory (
               tenant_id, item_name, category, sku, selling_price, cost_price,
               quantity, status, created_at, updated_at
             ) VALUES (
@@ -1158,7 +1158,7 @@ export async function syncWooProductsBatchAction(
       SELECT m.id, m.inventory_id, m.woo_product_id, m.woo_variation_id, m.woo_sku, m.content_hash, m.last_synced_stock,
              i.item_name, i.sku, i.quantity, i.selling_price, i.category
       FROM woocommerce_product_mappings m
-      LEFT JOIN admin_inventory i ON i.id = m.inventory_id
+      LEFT JOIN inventory i ON i.id = m.inventory_id
       WHERE m.tenant_id = ${tenantId}
     `;
     const mappingByWooId = new Map<string, any>();
@@ -1168,7 +1168,7 @@ export async function syncWooProductsBatchAction(
 
     const existingFbItems = await sql`
       SELECT id, item_name, sku, quantity, selling_price, category
-      FROM admin_inventory
+      FROM inventory
       WHERE (tenant_id::text = ${String(tenantId)} OR tenant_id IS NULL)
     `;
     const fbBySku = new Map<string, any>();
@@ -1254,7 +1254,7 @@ export async function syncWooProductsBatchAction(
         updateTasks.push(
           (async () => {
             await sql`
-              UPDATE admin_inventory SET
+              UPDATE inventory SET
                 item_name = ${name},
                 sku = ${cleanSku || currentSku},
                 category = ${category},
@@ -1297,7 +1297,7 @@ export async function syncWooProductsBatchAction(
             (async () => {
               if (priceChanged || stockChanged || nameChanged || categoryChanged) {
                 await sql`
-                  UPDATE admin_inventory SET
+                  UPDATE inventory SET
                     item_name = ${name},
                     category = ${category},
                     selling_price = ${price > 0 ? price : currentPrice},
@@ -1334,7 +1334,7 @@ export async function syncWooProductsBatchAction(
           updateTasks.push(
             (async () => {
               const insertRes = await sql`
-                INSERT INTO admin_inventory (
+                INSERT INTO inventory (
                   tenant_id, item_name, category, sku, selling_price, cost_price,
                   quantity, status, created_at, updated_at
                 ) VALUES (
@@ -1614,7 +1614,7 @@ export async function syncWooRecentProductsAction(): Promise<{
         SELECT m.id, m.inventory_id, m.last_synced_stock, m.content_hash,
                i.item_name, i.quantity, i.selling_price, i.sku
         FROM woocommerce_product_mappings m
-        JOIN admin_inventory i ON i.id = m.inventory_id
+        JOIN inventory i ON i.id = m.inventory_id
         WHERE m.tenant_id = ${tenantId}
           AND m.woo_product_id = ${item.wooProductId}
           AND m.woo_variation_id = ${item.wooVariationId}
@@ -1661,7 +1661,7 @@ export async function syncWooRecentProductsAction(): Promise<{
           });
 
           await sql`
-            UPDATE admin_inventory SET
+            UPDATE inventory SET
               item_name = ${item.name},
               sku = ${cleanSku || currentSku},
               selling_price = ${item.price > 0 ? item.price : currentPrice},
@@ -1707,7 +1707,7 @@ export async function syncWooRecentProductsAction(): Promise<{
       } else {
         // Brand new product from WooCommerce: auto-import into Framebooks!
         const existingFb = await sql`
-          SELECT id FROM admin_inventory
+          SELECT id FROM inventory
           WHERE (tenant_id::text = ${String(tenantId)} OR tenant_id IS NULL)
             AND LOWER(sku) = LOWER(${cleanSku})
           LIMIT 1
@@ -1718,7 +1718,7 @@ export async function syncWooRecentProductsAction(): Promise<{
         if (existingFb.length > 0) {
           targetInventoryId = Number(existingFb[0].id);
           await sql`
-            UPDATE admin_inventory SET
+            UPDATE inventory SET
               item_name = ${item.name},
               selling_price = ${item.price},
               quantity = ${item.stock},
@@ -1729,7 +1729,7 @@ export async function syncWooRecentProductsAction(): Promise<{
           `;
         } else {
           const insertRes = await sql`
-            INSERT INTO admin_inventory (
+            INSERT INTO inventory (
               tenant_id, item_name, category, sku, quantity, selling_price, cost_price, status, created_at, updated_at
             ) VALUES (
               ${tenantId}, ${item.name}, ${item.category},

@@ -38,7 +38,7 @@ export async function checkLimit(
   
   let current = 0;
   if (resource === 'team_members') {
-    const res = await sql`SELECT COUNT(*) FROM admin_users WHERE tenant_id = ${tenantId} AND deleted_at IS NULL`;
+    const res = await sql`SELECT COUNT(*) FROM users WHERE tenant_id = ${tenantId} AND deleted_at IS NULL`;
     current = parseInt(res[0]?.count || 0);
   } else {
     // Universal lifetime usage tracking: deleting records never decreases lifetime counter
@@ -62,22 +62,22 @@ export async function checkLimit(
         break;
       }
       case 'quotations': {
-        const count = parseInt((await sql`SELECT COUNT(*) FROM admin_quotations WHERE tenant_id = ${tenantId}`)[0]?.count || 0);
+        const count = parseInt((await sql`SELECT COUNT(*) FROM quotations WHERE tenant_id = ${tenantId}`)[0]?.count || 0);
         current = Math.max(t.lifetime_quotations ?? 0, count);
         break;
       }
       case 'incomes': {
-        const count = parseInt((await sql`SELECT COUNT(*) FROM admin_incomes WHERE tenant_id = ${tenantId}`)[0]?.count || 0);
+        const count = parseInt((await sql`SELECT COUNT(*) FROM incomes WHERE tenant_id = ${tenantId}`)[0]?.count || 0);
         current = Math.max(t.lifetime_incomes ?? 0, count);
         break;
       }
       case 'expenses': {
-        const count = parseInt((await sql`SELECT COUNT(*) FROM admin_expenses WHERE tenant_id = ${tenantId}`)[0]?.count || 0);
+        const count = parseInt((await sql`SELECT COUNT(*) FROM expenses WHERE tenant_id = ${tenantId}`)[0]?.count || 0);
         current = Math.max(t.lifetime_expenses ?? 0, count);
         break;
       }
       case 'clients': {
-        const count = parseInt((await sql`SELECT COUNT(*) FROM admin_clients WHERE tenant_id = ${tenantId}`)[0]?.count || 0);
+        const count = parseInt((await sql`SELECT COUNT(*) FROM clients WHERE tenant_id = ${tenantId}`)[0]?.count || 0);
         current = Math.max(t.lifetime_clients ?? 0, count);
         break;
       }

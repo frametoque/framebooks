@@ -140,7 +140,7 @@ export async function processWooOrderWebhook(
       SELECT m.inventory_id, m.woo_sku, m.woo_product_id, m.woo_variation_id,
              i.quantity, i.selling_price, i.item_name
       FROM woocommerce_product_mappings m
-      JOIN admin_inventory i ON i.id = m.inventory_id
+      JOIN inventory i ON i.id = m.inventory_id
       WHERE m.tenant_id = ${tenantId}
         AND (
           (m.woo_product_id = ${wooProdId} AND m.woo_variation_id = ${wooVarId})
@@ -239,7 +239,7 @@ export async function processWooProductWebhook(
   // 0. Handle product deletion
   if (topic === "product.deleted") {
     await sql`
-      UPDATE admin_inventory SET
+      UPDATE inventory SET
         status = 'Archived',
         quantity = 0,
         updated_at = NOW()
@@ -264,7 +264,7 @@ export async function processWooProductWebhook(
     SELECT m.id, m.inventory_id, m.last_synced_stock, m.content_hash,
            i.item_name, i.quantity, i.selling_price
     FROM woocommerce_product_mappings m
-    JOIN admin_inventory i ON i.id = m.inventory_id
+    JOIN inventory i ON i.id = m.inventory_id
     WHERE m.tenant_id = ${tenantId}
       AND m.woo_product_id = ${prodId}
       AND m.woo_variation_id = 0
@@ -281,7 +281,7 @@ export async function processWooProductWebhook(
 
     // Always keep name, price, and category in sync from WooCommerce
     await sql`
-      UPDATE admin_inventory SET
+      UPDATE inventory SET
         item_name = ${name},
         selling_price = ${price},
         category = COALESCE(${category}, category),
@@ -363,7 +363,7 @@ export async function processWooProductWebhook(
 
     // Check if an item already exists with this exact SKU
     const existingFb = await sql`
-      SELECT id FROM admin_inventory
+      SELECT id FROM inventory
       WHERE (tenant_id::text = ${String(tenantId)} OR tenant_id IS NULL)
         AND LOWER(sku) = LOWER(${cleanSku})
       LIMIT 1
@@ -374,7 +374,7 @@ export async function processWooProductWebhook(
     if (existingFb.length > 0) {
       targetInvId = Number(existingFb[0].id);
       await sql`
-        UPDATE admin_inventory SET
+        UPDATE inventory SET
           item_name = ${name},
           selling_price = ${price},
           quantity = ${stock},
@@ -385,7 +385,7 @@ export async function processWooProductWebhook(
       `;
     } else {
       const invInsert = await sql`
-        INSERT INTO admin_inventory (
+        INSERT INTO inventory (
           tenant_id, item_name, category, sku, quantity, selling_price, cost_price, status, created_at, updated_at
         ) VALUES (
           ${tenantId}, ${name}, ${category},

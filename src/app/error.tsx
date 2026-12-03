@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { MaintenanceScreen } from "@/components/MaintenanceScreen";
 
 export default function GlobalError({
   error,
@@ -9,12 +10,52 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const [checking, setChecking] = useState(true);
+  const [maintenance, setMaintenance] = useState<{
+    active: boolean;
+    message: string;
+    allowed: boolean;
+  } | null>(null);
+
   useEffect(() => {
     // Log unexpected client-side error digest without leaking PII
     if (process.env.NODE_ENV !== "production") {
       console.error(error);
     }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2000);
+
+    fetch("/api/maintenance-status", { cache: "no-store", signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data.active === "boolean") {
+          setMaintenance(data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        clearTimeout(timer);
+        setChecking(false);
+      });
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [error]);
+
+  if (checking) {
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-[#071317] text-white">
+        <div className="w-8 h-8 rounded-full border-2 border-white/20 border-t-[#00E35B] animate-spin" />
+      </div>
+    );
+  }
+
+  if (maintenance?.active && !maintenance.allowed) {
+    return <MaintenanceScreen message={maintenance.message} onRetry={() => reset()} />;
+  }
 
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-[#071317] text-white px-6">

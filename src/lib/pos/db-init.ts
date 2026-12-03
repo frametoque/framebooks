@@ -61,31 +61,31 @@ export async function ensurePosSchema() {
       ON CONFLICT (key) DO NOTHING;
     `;
 
-    // 2. Extend admin_inventory for retail & POS stock and internal business assets
-    await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS sku VARCHAR(100);`;
-    await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS barcode VARCHAR(100);`;
-    await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS brand VARCHAR(100);`;
-    await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS cost_price NUMERIC(12, 2) DEFAULT 0;`;
-    await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS selling_price NUMERIC(12, 2) DEFAULT 0;`;
-    await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS tax_rate NUMERIC(5, 2) DEFAULT 0;`;
-    await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS unit VARCHAR(20) DEFAULT 'pcs';`;
-    await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS reorder_level NUMERIC(12, 2) DEFAULT 5;`;
-    await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS is_asset BOOLEAN DEFAULT FALSE;`;
-    await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS location VARCHAR(150);`;
-    await sql`ALTER TABLE admin_inventory ADD COLUMN IF NOT EXISTS assigned_to VARCHAR(150);`;
+    // 2. Extend inventory for retail & POS stock and internal business assets
+    await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS sku VARCHAR(100);`;
+    await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS barcode VARCHAR(100);`;
+    await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS brand VARCHAR(100);`;
+    await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS cost_price NUMERIC(12, 2) DEFAULT 0;`;
+    await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS selling_price NUMERIC(12, 2) DEFAULT 0;`;
+    await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS tax_rate NUMERIC(5, 2) DEFAULT 0;`;
+    await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS unit VARCHAR(20) DEFAULT 'pcs';`;
+    await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS reorder_level NUMERIC(12, 2) DEFAULT 5;`;
+    await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS is_asset BOOLEAN DEFAULT FALSE;`;
+    await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS location VARCHAR(150);`;
+    await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS assigned_to VARCHAR(150);`;
 
-    await sql`CREATE INDEX IF NOT EXISTS idx_inventory_tenant_sku ON admin_inventory(tenant_id, sku);`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_inventory_tenant_barcode ON admin_inventory(tenant_id, barcode);`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_inventory_tenant_sku ON inventory(tenant_id, sku);`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_inventory_tenant_barcode ON inventory(tenant_id, barcode);`;
 
     // Backfill empty SKUs and selling prices on existing inventory
     await sql`
-      UPDATE admin_inventory
+      UPDATE inventory
       SET sku = 'SKU-' || LPAD(id::text, 6, '0')
       WHERE sku IS NULL OR TRIM(sku) = '';
     `;
 
     await sql`
-      UPDATE admin_inventory
+      UPDATE inventory
       SET selling_price = COALESCE(purchase_price, 0),
           cost_price = COALESCE(purchase_price, 0)
       WHERE selling_price = 0 OR selling_price IS NULL;
@@ -96,7 +96,7 @@ export async function ensurePosSchema() {
       CREATE TABLE IF NOT EXISTS stock_movements (
         id SERIAL PRIMARY KEY,
         tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-        inventory_id INTEGER NOT NULL REFERENCES admin_inventory(id) ON DELETE CASCADE,
+        inventory_id INTEGER NOT NULL REFERENCES inventory(id) ON DELETE CASCADE,
         change_qty NUMERIC(12, 2) NOT NULL,
         previous_qty NUMERIC(12, 2) NOT NULL,
         new_qty NUMERIC(12, 2) NOT NULL,
@@ -266,18 +266,18 @@ export async function ensurePosSchema() {
 
     // 8. Add manager approval flag to promotions & POS access code to team members
     await sql`ALTER TABLE pos_promotions ADD COLUMN IF NOT EXISTS requires_manager_approval BOOLEAN DEFAULT FALSE;`;
-    await sql`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS pos_manager_code VARCHAR(50);`;
-    await sql`CREATE INDEX IF NOT EXISTS idx_admin_users_pos_code ON admin_users(tenant_id, pos_manager_code);`;
+    await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS pos_manager_code VARCHAR(50);`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_admin_users_pos_code ON users(tenant_id, pos_manager_code);`;
 
     // Auto-assign default manager code for owners/admins if not set
     await sql`
-      UPDATE admin_users
+      UPDATE users
       SET pos_manager_code = '123456'
       WHERE pos_manager_code IS NULL
         AND LOWER(role) IN ('owner', 'super admin');
     `;
     await sql`
-      UPDATE admin_users
+      UPDATE users
       SET pos_manager_code = 'MGR-' || LPAD((FLOOR(RANDOM() * 9000) + 1000)::text, 4, '0')
       WHERE pos_manager_code IS NULL
         AND LOWER(role) IN ('admin', 'manager');
@@ -296,10 +296,10 @@ export async function ensurePosSchema() {
 
     // Reconcile and clean up any orphan incomes tied to cancelled/voided invoices or POS orders
     await sql`
-      DELETE FROM admin_incomes
+      DELETE FROM incomes
       WHERE id IN (
         SELECT inc.id
-        FROM admin_incomes inc
+        FROM incomes inc
         LEFT JOIN invoices inv ON inc.invoice_id = inv.invoice_id AND inc.tenant_id = inv.tenant_id
         LEFT JOIN pos_orders po ON (inc.invoice_id = po.invoice_id OR inc.description = 'POS Sale #' || po.order_number) AND inc.tenant_id = po.tenant_id
         WHERE inv.payment_status IN ('cancelled', 'canceled', 'refunded', 'voided')
@@ -481,14 +481,14 @@ export async function seedFtDemoTenantStock(targetTenantId?: number) {
       for (const prod of demoProducts) {
         // Check if SKU already exists for this tenant
         const existing = await sql`
-          SELECT id FROM admin_inventory 
+          SELECT id FROM inventory 
           WHERE tenant_id = ${tId} AND (sku = ${prod.sku} OR barcode = ${prod.barcode})
           LIMIT 1
         `;
 
         if (existing.length === 0) {
           const inserted = await sql`
-            INSERT INTO admin_inventory (
+            INSERT INTO inventory (
               tenant_id, item_name, category, sku, barcode, cost_price, selling_price,
               purchase_price, quantity, reorder_level, unit, tax_rate, status, notes,
               created_at, updated_at

@@ -24,7 +24,7 @@ export async function POST(req: Request) {
 
     // Check if user already exists
     const existingUser = await sql`
-      SELECT id, tenant_id FROM admin_users 
+      SELECT id, tenant_id FROM users 
       WHERE id = ${Number(userId) || 0} OR (email IS NOT NULL AND LOWER(email) = ${email})
       LIMIT 1
     `;
@@ -45,14 +45,14 @@ export async function POST(req: Request) {
     let dbUserId: number | null = null;
     if (existingUser.length === 0) {
       const inserted = await sql`
-        INSERT INTO admin_users (email, full_name, role, tenant_id, created_at)
+        INSERT INTO users (email, full_name, role, tenant_id, created_at)
         VALUES (${email}, ${fullName}, 'owner', ${tenantId}, NOW())
         ON CONFLICT (email) DO UPDATE SET tenant_id = EXCLUDED.tenant_id, role = 'owner'
         RETURNING id
       `;
       dbUserId = inserted[0]?.id;
     } else {
-      await sql`UPDATE admin_users SET tenant_id = ${tenantId}, role = 'owner' WHERE id = ${existingUser[0].id}`;
+      await sql`UPDATE users SET tenant_id = ${tenantId}, role = 'owner' WHERE id = ${existingUser[0].id}`;
       dbUserId = existingUser[0].id;
     }
 

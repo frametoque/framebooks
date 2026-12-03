@@ -71,7 +71,7 @@ export async function getUsersList({
         FROM passkeys pk
         WHERE pk.user_id = u.id::text OR LOWER(pk.user_id) = LOWER(u.email)
       ), 0) AS passkeys_count
-    FROM admin_users u
+    FROM users u
     LEFT JOIN tenants t ON u.tenant_id = t.id
     LEFT JOIN LATERAL (
       SELECT id, status, billing_interval, source, current_period_end 
@@ -89,7 +89,6 @@ export async function getUsersList({
       LIMIT 1
     ) cp ON true
     WHERE u.deleted_at IS NULL
-      AND (LOWER(u.email) != 'admin@frametoque.com' OR ${searchPattern}::text IS NOT NULL)
       AND (${searchPattern}::text IS NULL OR u.email ILIKE ${searchPattern} OR u.full_name ILIKE ${searchPattern} OR t.name ILIKE ${searchPattern})
       AND (${plan || null}::text IS NULL OR LOWER(t.plan) = LOWER(${plan}))
       AND (${status || null}::text IS NULL OR LOWER(s.status) = LOWER(${status}))
@@ -110,7 +109,7 @@ export async function getUsersList({
 
   const totalCountResult = await sql`
     SELECT COUNT(*) 
-    FROM admin_users u
+    FROM users u
     LEFT JOIN tenants t ON u.tenant_id = t.id
     LEFT JOIN LATERAL (
       SELECT status 
@@ -120,7 +119,6 @@ export async function getUsersList({
       LIMIT 1
     ) s ON true
     WHERE u.deleted_at IS NULL
-      AND (LOWER(u.email) != 'admin@frametoque.com' OR ${searchPattern}::text IS NOT NULL)
       AND (${searchPattern}::text IS NULL OR u.email ILIKE ${searchPattern} OR u.full_name ILIKE ${searchPattern} OR t.name ILIKE ${searchPattern})
       AND (${plan || null}::text IS NULL OR LOWER(t.plan) = LOWER(${plan}))
       AND (${status || null}::text IS NULL OR LOWER(s.status) = LOWER(${status}))
@@ -227,8 +225,8 @@ export async function getUsersList({
   // Calculate global statistics across all active users
   const allActiveUsers = await sql`
     SELECT u.id, u.tenant_id, LOWER(u.email) as email
-    FROM admin_users u
-    WHERE u.deleted_at IS NULL AND LOWER(u.email) != 'admin@frametoque.com'
+    FROM users u
+    WHERE u.deleted_at IS NULL
   `;
   const allEmails = allActiveUsers.map(u => u.email).filter(Boolean);
   let globalLinked = 0;
@@ -273,7 +271,7 @@ export async function getUsersList({
 export async function banUser(userId: number, reason: string) {
   const actor = await requireAdmin("ban_users");
 
-  const existing = await sql`SELECT id, email, is_banned, system_role FROM admin_users WHERE id = ${userId} LIMIT 1`;
+  const existing = await sql`SELECT id, email, is_banned, system_role FROM users WHERE id = ${userId} LIMIT 1`;
   if (existing.length === 0) throw new Error("User not found");
 
   if (existing[0].system_role === 'super_admin' && actor.systemRole !== 'super_admin') {
@@ -281,7 +279,7 @@ export async function banUser(userId: number, reason: string) {
   }
 
   await sql`
-    UPDATE admin_users 
+    UPDATE users 
     SET is_banned = true, banned_at = NOW(), banned_reason = ${reason} 
     WHERE id = ${userId}
   `;
@@ -304,11 +302,11 @@ export async function banUser(userId: number, reason: string) {
 export async function unbanUser(userId: number) {
   const actor = await requireAdmin("ban_users");
 
-  const existing = await sql`SELECT id, email, is_banned FROM admin_users WHERE id = ${userId} LIMIT 1`;
+  const existing = await sql`SELECT id, email, is_banned FROM users WHERE id = ${userId} LIMIT 1`;
   if (existing.length === 0) throw new Error("User not found");
 
   await sql`
-    UPDATE admin_users 
+    UPDATE users 
     SET is_banned = false, banned_at = NULL, banned_reason = NULL 
     WHERE id = ${userId}
   `;
@@ -331,7 +329,7 @@ export async function unbanUser(userId: number) {
 export async function softDeleteUser(userId: number) {
   const actor = await requireAdmin("delete_users");
 
-  const existing = await sql`SELECT id, email, system_role, tenant_id FROM admin_users WHERE id = ${userId} LIMIT 1`;
+  const existing = await sql`SELECT id, email, system_role, tenant_id FROM users WHERE id = ${userId} LIMIT 1`;
   if (existing.length === 0) throw new Error("User not found");
 
   if (existing[0].system_role === 'super_admin') {
@@ -359,10 +357,10 @@ export async function softDeleteUser(userId: number) {
   const subRows = await sql`SELECT id FROM subscriptions WHERE user_id = ${userId} LIMIT 1`;
 
   if (payRows.length === 0 && subRows.length === 0) {
-    await sql`DELETE FROM admin_users WHERE id = ${userId}`;
+    await sql`DELETE FROM users WHERE id = ${userId}`;
   } else {
     await sql`
-      UPDATE admin_users 
+      UPDATE users 
       SET deleted_at = NOW(), tenant_id = NULL 
       WHERE id = ${userId}
     `;
@@ -395,7 +393,7 @@ export async function adminRemoveUserPasskeys({
 }) {
   const actor = await requireAdmin("edit_users");
 
-  const userRows = await sql`SELECT id, email, full_name FROM admin_users WHERE id = ${userId} LIMIT 1`;
+  const userRows = await sql`SELECT id, email, full_name FROM users WHERE id = ${userId} LIMIT 1`;
   if (userRows.length === 0) throw new Error("User not found");
   const user = userRows[0];
 
@@ -437,7 +435,7 @@ export async function adminRemoveBusinessPasskeys({
     SELECT COUNT(*) as count 
     FROM passkeys 
     WHERE user_id IN (
-      SELECT id::text FROM admin_users WHERE tenant_id = ${tenantId} AND deleted_at IS NULL
+      SELECT id::text FROM users WHERE tenant_id = ${tenantId} AND deleted_at IS NULL
     )
   `;
   const count = parseInt(countRows[0]?.count || "0", 10);
@@ -446,7 +444,7 @@ export async function adminRemoveBusinessPasskeys({
     await sql`
       DELETE FROM passkeys 
       WHERE user_id IN (
-        SELECT id::text FROM admin_users WHERE tenant_id = ${tenantId} AND deleted_at IS NULL
+        SELECT id::text FROM users WHERE tenant_id = ${tenantId} AND deleted_at IS NULL
       )
     `;
   }
@@ -470,7 +468,7 @@ export async function addUserNote(userId: number, body: string) {
 
   if (!body.trim()) throw new Error("Note cannot be empty");
 
-  const userRows = await sql`SELECT tenant_id FROM admin_users WHERE id = ${userId} LIMIT 1`;
+  const userRows = await sql`SELECT tenant_id FROM users WHERE id = ${userId} LIMIT 1`;
   const tenantId = userRows[0]?.tenant_id ? Number(userRows[0].tenant_id) : 1;
 
   const inserted = await sql`
@@ -512,7 +510,7 @@ export async function getUserDetails(userId: number) {
       t.currency AS tenant_currency,
       COALESCE(t.plan, 'Free') AS tenant_plan,
       t.created_at AS tenant_created_at
-    FROM admin_users u
+    FROM users u
     LEFT JOIN tenants t ON u.tenant_id = t.id
     WHERE u.id = ${userId}
     LIMIT 1
@@ -535,11 +533,11 @@ export async function getUserDetails(userId: number) {
   if (tenantId) {
     const [invCount, incCount, expCount, clientCount, accCount, teamCount, tenantRows] = await Promise.all([
       sql`SELECT COUNT(*) FROM invoices WHERE tenant_id = ${tenantId}`,
-      sql`SELECT COUNT(*) FROM admin_incomes WHERE tenant_id = ${tenantId}`,
-      sql`SELECT COUNT(*) FROM admin_expenses WHERE tenant_id = ${tenantId}`,
-      sql`SELECT COUNT(*) FROM admin_clients WHERE tenant_id = ${tenantId}`,
+      sql`SELECT COUNT(*) FROM incomes WHERE tenant_id = ${tenantId}`,
+      sql`SELECT COUNT(*) FROM expenses WHERE tenant_id = ${tenantId}`,
+      sql`SELECT COUNT(*) FROM clients WHERE tenant_id = ${tenantId}`,
       sql`SELECT COUNT(*) FROM accounts WHERE tenant_id = ${tenantId}`,
-      sql`SELECT COUNT(*) FROM admin_users WHERE tenant_id = ${tenantId}`,
+      sql`SELECT COUNT(*) FROM users WHERE tenant_id = ${tenantId}`,
       sql`SELECT plan, lifetime_invoices, lifetime_incomes, lifetime_expenses, lifetime_clients, lifetime_accounts FROM tenants WHERE id = ${tenantId}`,
     ]);
 
@@ -732,7 +730,7 @@ export async function adminUpdateUserEmail(userId: number, newEmail: string) {
     throw new Error("Please enter a valid email address.");
   }
 
-  const existing = await sql`SELECT id, email, full_name FROM admin_users WHERE id = ${userId} LIMIT 1`;
+  const existing = await sql`SELECT id, email, full_name FROM users WHERE id = ${userId} LIMIT 1`;
   if (existing.length === 0) {
     throw new Error("User not found.");
   }
@@ -744,7 +742,7 @@ export async function adminUpdateUserEmail(userId: number, newEmail: string) {
 
   // Check if new email is in use
   const conflict = await sql`
-    SELECT id, email FROM admin_users 
+    SELECT id, email FROM users 
     WHERE LOWER(email) = ${cleanEmail} AND id != ${userId} AND deleted_at IS NULL
     LIMIT 1
   `;
@@ -754,7 +752,7 @@ export async function adminUpdateUserEmail(userId: number, newEmail: string) {
 
   // Perform updates
   await sql`
-    UPDATE admin_users 
+    UPDATE users 
     SET email = ${cleanEmail}, updated_at = NOW() 
     WHERE id = ${userId}
   `;
@@ -810,13 +808,13 @@ export async function getBusinessDetails(tenantId: number) {
   const [activeMembers, invitedMembers] = await Promise.all([
     sql`
       SELECT id, email, full_name, role, system_role, is_banned, created_at, last_login_at, avatar_url
-      FROM admin_users 
+      FROM users 
       WHERE tenant_id = ${tenantId} AND deleted_at IS NULL
     `,
     sql`
       SELECT u.id, u.email, u.full_name, ti.role, u.system_role, u.is_banned, ti.created_at, u.last_login_at, u.avatar_url
       FROM team_invitations ti
-      JOIN admin_users u ON LOWER(ti.email) = LOWER(u.email)
+      JOIN users u ON LOWER(ti.email) = LOWER(u.email)
       WHERE ti.tenant_id = ${tenantId.toString()} AND ti.status = 'accepted' AND u.deleted_at IS NULL
     `
   ]);
@@ -848,9 +846,9 @@ export async function getBusinessDetails(tenantId: number) {
 
   const [invCount, incCount, expCount, clientCount, accCount] = await Promise.all([
     sql`SELECT COUNT(*) FROM invoices WHERE tenant_id = ${tenantId}`,
-    sql`SELECT COUNT(*) FROM admin_incomes WHERE tenant_id = ${tenantId}`,
-    sql`SELECT COUNT(*) FROM admin_expenses WHERE tenant_id = ${tenantId}`,
-    sql`SELECT COUNT(*) FROM admin_clients WHERE tenant_id = ${tenantId}`,
+    sql`SELECT COUNT(*) FROM incomes WHERE tenant_id = ${tenantId}`,
+    sql`SELECT COUNT(*) FROM expenses WHERE tenant_id = ${tenantId}`,
+    sql`SELECT COUNT(*) FROM clients WHERE tenant_id = ${tenantId}`,
     sql`SELECT COUNT(*) FROM accounts WHERE tenant_id = ${tenantId}`,
   ]);
 
@@ -890,7 +888,7 @@ export async function getBusinessDetails(tenantId: number) {
   const payments = await sql`
     SELECT p.*, u.email AS user_email, u.full_name AS user_name
     FROM payments p
-    LEFT JOIN admin_users u ON p.user_id = u.id
+    LEFT JOIN users u ON p.user_id = u.id
     WHERE p.tenant_id = ${tenantId}
     ORDER BY p.created_at DESC
   `;
@@ -902,7 +900,7 @@ export async function getBusinessDetails(tenantId: number) {
   const rawNotes = await sql`
     SELECT * FROM user_notes 
     WHERE tenant_id = ${tenantId}
-       OR (user_id IN (SELECT id FROM admin_users WHERE tenant_id = ${tenantId}))
+       OR (user_id IN (SELECT id FROM users WHERE tenant_id = ${tenantId}))
     ORDER BY created_at DESC
   `;
   const notes = rawNotes.map((n: any) => {
@@ -923,7 +921,7 @@ export async function getBusinessDetails(tenantId: number) {
   const activity = await sql`
     SELECT * FROM admin_audit_logs
     WHERE (target_type = 'tenant' AND target_id = ${String(tenantId)})
-       OR (target_type = 'user' AND target_id IN (SELECT id::text FROM admin_users WHERE tenant_id = ${tenantId}))
+       OR (target_type = 'user' AND target_id IN (SELECT id::text FROM users WHERE tenant_id = ${tenantId}))
     ORDER BY created_at DESC
     LIMIT 50
   `;
@@ -940,7 +938,7 @@ export async function getBusinessDetails(tenantId: number) {
     SELECT COUNT(*) as count 
     FROM passkeys 
     WHERE user_id IN (
-      SELECT id::text FROM admin_users WHERE tenant_id = ${tenantId} AND deleted_at IS NULL
+      SELECT id::text FROM users WHERE tenant_id = ${tenantId} AND deleted_at IS NULL
     )
   `;
 
@@ -988,7 +986,7 @@ export async function addBusinessNote(tenantId: number, body: string) {
   if (!body.trim()) throw new Error("Note cannot be empty");
 
   const ownerRows = await sql`
-    SELECT id FROM admin_users WHERE tenant_id = ${tenantId} ORDER BY CASE WHEN LOWER(role) = 'owner' THEN 1 ELSE 2 END LIMIT 1
+    SELECT id FROM users WHERE tenant_id = ${tenantId} ORDER BY CASE WHEN LOWER(role) = 'owner' THEN 1 ELSE 2 END LIMIT 1
   `;
   const representativeUserId = ownerRows[0]?.id || actor.id;
 
@@ -1044,7 +1042,7 @@ export async function adminAddBusinessMember({
   const tenantName = tenantRows[0].name;
 
   // Check if user already exists
-  const existingUser = await sql`SELECT id, email, full_name, role, tenant_id FROM admin_users WHERE LOWER(email) = ${cleanEmail} LIMIT 1`;
+  const existingUser = await sql`SELECT id, email, full_name, role, tenant_id FROM users WHERE LOWER(email) = ${cleanEmail} LIMIT 1`;
 
   let userId: number;
   if (existingUser.length > 0) {
@@ -1055,7 +1053,7 @@ export async function adminAddBusinessMember({
     const newRole = existing.tenant_id ? existing.role : role;
 
     await sql`
-      UPDATE admin_users SET
+      UPDATE users SET
         tenant_id = ${newTenantId},
         role = ${newRole},
         full_name = COALESCE(NULLIF(${fullName?.trim() || ''}, ''), full_name),
@@ -1065,7 +1063,7 @@ export async function adminAddBusinessMember({
     `;
   } else {
     const insertRes = await sql`
-      INSERT INTO admin_users (email, full_name, role, tenant_id, system_role, created_at, updated_at)
+      INSERT INTO users (email, full_name, role, tenant_id, system_role, created_at, updated_at)
       VALUES (
         ${cleanEmail},
         ${fullName?.trim() || cleanEmail.split('@')[0]},
@@ -1127,7 +1125,7 @@ export async function adminUpdateMemberRole({
   const cleanRole = newRole.trim().toLowerCase();
   if (!cleanRole) throw new Error("Role is required");
 
-  const userRows = await sql`SELECT id, email, full_name, role, tenant_id FROM admin_users WHERE id = ${userId} LIMIT 1`;
+  const userRows = await sql`SELECT id, email, full_name, role, tenant_id FROM users WHERE id = ${userId} LIMIT 1`;
   if (userRows.length === 0) throw new Error("Team member not found");
   const user = userRows[0];
   const cleanEmail = (user.email || '').trim().toLowerCase();
@@ -1141,10 +1139,10 @@ export async function adminUpdateMemberRole({
     `;
   }
 
-  // If this is currently their active workspace, also update admin_users.role
+  // If this is currently their active workspace, also update users.role
   if (user.tenant_id === tenantId) {
     await sql`
-      UPDATE admin_users SET
+      UPDATE users SET
         role = ${cleanRole},
         ${cleanRole === 'super_admin' ? sql`system_role = 'super_admin',` : sql``}
         updated_at = NOW()
@@ -1152,7 +1150,7 @@ export async function adminUpdateMemberRole({
     `;
   } else if (cleanRole === 'super_admin') {
     await sql`
-      UPDATE admin_users SET
+      UPDATE users SET
         system_role = 'super_admin',
         updated_at = NOW()
       WHERE id = ${userId}
@@ -1183,7 +1181,7 @@ export async function adminRemoveBusinessMember({
 }) {
   const actor = await requireAdmin("edit_users");
 
-  const userRows = await sql`SELECT id, email, full_name, role, tenant_id FROM admin_users WHERE id = ${userId} LIMIT 1`;
+  const userRows = await sql`SELECT id, email, full_name, role, tenant_id FROM users WHERE id = ${userId} LIMIT 1`;
   if (userRows.length === 0) throw new Error("Team member not found");
   const user = userRows[0];
   const cleanEmail = (user.email || '').trim().toLowerCase();
@@ -1207,7 +1205,7 @@ export async function adminRemoveBusinessMember({
     const fallbackTenantId = otherTenants[0]?.id || null;
 
     await sql`
-      UPDATE admin_users SET
+      UPDATE users SET
         tenant_id = ${fallbackTenantId},
         role = ${fallbackTenantId ? 'member' : 'user'},
         updated_at = NOW()

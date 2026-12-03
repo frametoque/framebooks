@@ -179,7 +179,7 @@ export async function getSkuCatalogComparisonAction(
     // 2. Fetch Framebooks inventory items
     const fbRows = await sql`
       SELECT id, item_name, sku, category, selling_price, cost_price, quantity, status
-      FROM admin_inventory
+      FROM inventory
       WHERE (tenant_id::text = ${String(tenantId)} OR tenant_id IS NULL)
       ORDER BY id ASC
     `;
@@ -285,7 +285,7 @@ export async function applySkuMappingsBatchAction(
       // --- 1. ACTION: LINK EXISTING MATCHED ITEMS ---
       if (item.action === "link" && item.framebooksItemId && item.wooProductId) {
         const fbItem = (
-          await sql`SELECT id, item_name, quantity, selling_price, sku FROM admin_inventory WHERE id::text = ${String(item.framebooksItemId)} AND tenant_id::text = ${String(tenantId)} LIMIT 1`
+          await sql`SELECT id, item_name, quantity, selling_price, sku FROM inventory WHERE id::text = ${String(item.framebooksItemId)} AND tenant_id::text = ${String(tenantId)} LIMIT 1`
         )[0];
 
         if (!fbItem) continue;
@@ -367,9 +367,9 @@ export async function applySkuMappingsBatchAction(
         const price = item.wooPrice || 0;
         const initialStock = item.wooStock || 0;
 
-        // Insert into Framebooks admin_inventory
+        // Insert into Framebooks inventory
         const insertRes = await sql`
-          INSERT INTO admin_inventory (
+          INSERT INTO inventory (
             tenant_id, item_name, category, sku, selling_price, cost_price,
             quantity, status, created_at, updated_at
           ) VALUES (
@@ -414,7 +414,7 @@ export async function applySkuMappingsBatchAction(
       // --- 3. ACTION: PUSH FRAMEBOOKS-ONLY PRODUCT TO WOOCOMMERCE ---
       if (item.action === "push_to_woo" && item.framebooksItemId) {
         const fbItem = (
-          await sql`SELECT id, item_name, category, sku, selling_price, quantity FROM admin_inventory WHERE id::text = ${String(item.framebooksItemId)} AND tenant_id::text = ${String(tenantId)} LIMIT 1`
+          await sql`SELECT id, item_name, category, sku, selling_price, quantity FROM inventory WHERE id::text = ${String(item.framebooksItemId)} AND tenant_id::text = ${String(tenantId)} LIMIT 1`
         )[0];
 
         if (!fbItem) continue;

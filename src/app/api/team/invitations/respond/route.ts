@@ -41,7 +41,7 @@ export async function POST(req: Request) {
       `;
       // 2. Update user's tenant and role
       await sql`
-        UPDATE admin_users SET tenant_id = ${tenantId}, role = ${inviteRole} WHERE id = ${Number(userId) || 0} OR LOWER(email) = LOWER(${userEmail})
+        UPDATE users SET tenant_id = ${tenantId}, role = ${inviteRole} WHERE id = ${Number(userId) || 0} OR LOWER(email) = LOWER(${userEmail})
       `;
       return NextResponse.json({ success: true, message: "Invitation accepted. You are now part of the new team." });
     } else {

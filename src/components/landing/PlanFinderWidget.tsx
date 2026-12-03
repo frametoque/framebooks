@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
-import { MdCheck, MdInsertDriveFile, MdGroup, MdAccountBalance, MdInventory, MdTrendingUp, MdSecurity, MdPointOfSale } from 'react-icons/md';
+import { MdCheck, MdInsertDriveFile, MdGroup, MdAccountBalance, MdInventory, MdTrendingUp, MdDesignServices, MdPointOfSale } from 'react-icons/md';
 import { recommendPlan } from '@/lib/plan-finder';
 import { plans as fallbackPlans } from '@/data/landing/content';
 
@@ -305,9 +305,9 @@ export default function PlanFinderWidget({ plans: propPlans, isYearly = false, p
                 onChange: setNeedsAdvancedReports,
               },
               {
-                id: 'audit',
-                label: 'System Audit Logs',
-                icon: MdSecurity,
+                id: 'customize_invoices',
+                label: 'Customize Invoices',
+                icon: MdDesignServices,
                 checked: needsAuditLogs,
                 onChange: setNeedsAuditLogs,
               },

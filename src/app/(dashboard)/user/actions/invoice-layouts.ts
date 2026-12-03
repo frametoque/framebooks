@@ -144,7 +144,7 @@ export async function getInvoiceLayouts(): Promise<InvoiceLayoutRecord[]> {
         l.created_by,
         l.created_at,
         l.updated_at,
-        ((SELECT COUNT(*)::int FROM invoices inv WHERE inv.layout_id = l.id) + (SELECT COUNT(*)::int FROM admin_quotations q WHERE q.layout_id = l.id)) as usage_count
+        ((SELECT COUNT(*)::int FROM invoices inv WHERE inv.layout_id = l.id) + (SELECT COUNT(*)::int FROM quotations q WHERE q.layout_id = l.id)) as usage_count
       FROM invoice_layouts l
       WHERE l.tenant_id = ${tenantId} AND l.is_active = true
       ORDER BY l.is_default DESC, l.created_at DESC

@@ -12,7 +12,7 @@ export async function generateMetadata(): Promise<Metadata> {
     try {
       const userRows = await sql`
         SELECT t.name as tenant_name
-        FROM admin_users u
+        FROM users u
         JOIN tenants t ON u.tenant_id = t.id
         WHERE LOWER(u.email) = ${session.user.email.toLowerCase()}
         LIMIT 1
@@ -39,7 +39,7 @@ export default async function PosClientLayout({ children }: { children: React.Re
     try {
       const rows = await sql`
         SELECT t.accent_color
-        FROM admin_users u
+        FROM users u
         JOIN tenants t ON u.tenant_id = t.id
         WHERE LOWER(u.email) = ${session.user.email.toLowerCase()}
         LIMIT 1

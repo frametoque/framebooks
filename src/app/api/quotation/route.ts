@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
   let clientId: string;
   try {
     const existing = await sql`
-      SELECT id FROM admin_clients 
+      SELECT id FROM clients 
       WHERE LOWER(email) = LOWER(${quoteEmail}) AND tenant_id = ${targetTenantId}
       LIMIT 1
     `;
@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
       
       if (!body.forceInsert && !isDomainOrder) {
         const clientQuotes = await sql`
-          SELECT id FROM admin_quotations 
+          SELECT id FROM quotations 
           WHERE client_id = ${clientId} 
           ORDER BY id DESC 
           LIMIT 10
@@ -112,7 +112,7 @@ export async function POST(req: NextRequest) {
     } else {
       clientId = "C-" + Date.now();
       await sql`
-        INSERT INTO admin_clients (id, name, company, email, phone, address, active, tenant_id)
+        INSERT INTO clients (id, name, company, email, phone, address, active, tenant_id)
         VALUES (
           ${clientId},
           ${quoteName},
@@ -164,7 +164,7 @@ export async function POST(req: NextRequest) {
   let quotationId: number;
   try {
     const rows = await sql`
-      INSERT INTO admin_quotations (
+      INSERT INTO quotations (
         date,
         amount,
         client_id,
@@ -193,7 +193,7 @@ export async function POST(req: NextRequest) {
     `;
     quotationId = rows[0].id;
   } catch (err) {
-    console.error("[quotation] admin_quotations INSERT failed:", err);
+    console.error("[quotation] quotations INSERT failed:", err);
     return NextResponse.json(
       { error: "Failed to create quotation record." },
       { status: 500 }
@@ -268,7 +268,7 @@ export async function GET(req: NextRequest) {
 
     // Step 1: Find client ID by email
     const clients = await sql`
-      SELECT id FROM admin_clients WHERE LOWER(email) = LOWER(${userEmail}) LIMIT 1
+      SELECT id FROM clients WHERE LOWER(email) = LOWER(${userEmail}) LIMIT 1
     `;
 
     if (clients.length === 0) {
@@ -291,7 +291,7 @@ export async function GET(req: NextRequest) {
         project_confirmed as "projectConfirmed",
         advance,
         total_due as "totalDue"
-      FROM admin_quotations
+      FROM quotations
       WHERE client_id = ${clientId}
       ORDER BY date DESC, id DESC
     `;

@@ -13,7 +13,7 @@ export async function GET() {
     const email = session?.user?.email?.trim().toLowerCase();
     const userRows = await sql`
       SELECT u.id, u.tenant_id, u.role, u.system_role, t.id as active_tenant_id, t.payment_status
-      FROM admin_users u
+      FROM users u
       LEFT JOIN tenants t ON u.tenant_id = t.id
       WHERE u.id = ${Number(userId) || 0} OR (u.email IS NOT NULL AND LOWER(u.email) = ${email || ''})
       LIMIT 1
@@ -33,7 +33,7 @@ export async function GET() {
     const isNewUser = !dbUser.tenant_id || !dbUser.active_tenant_id || dbUser.payment_status === 'pending_payment';
 
     // Update last_login_at on authentication verification
-    sql`UPDATE admin_users SET last_login_at = NOW() WHERE id = ${dbUser.id}`.catch(() => {});
+    sql`UPDATE users SET last_login_at = NOW() WHERE id = ${dbUser.id}`.catch(() => {});
 
     return NextResponse.json({
       role: dbUser.role,

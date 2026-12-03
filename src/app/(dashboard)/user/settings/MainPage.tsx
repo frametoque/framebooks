@@ -3856,9 +3856,8 @@ function AdminPreferencesView() {
   const [prefs, setPrefs] = useState({
     currency: "LKR",
     invoicePrefix: "INV",
-    autoRefresh: "30",
     maxUploadSize: "5",
-    defaultViewRange: "this year",
+    defaultViewRange: "lifetime",
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -3868,14 +3867,15 @@ function AdminPreferencesView() {
     const fetchPrefs = async () => {
       try {
         setLoading(true);
-        const res = await fetch("/api/admin/preferences");
+        const res = await fetch("/api/user/preferences");
         if (res.ok) {
           const data = await res.json();
           if (data.success && data.prefs) {
             setPrefs(prev => ({
               ...prev,
               ...data.prefs,
-              defaultViewRange: data.prefs.defaultViewRange || localStorage.getItem("framebooks_default_range") || "this year",
+              currency: data.prefs.currency || "LKR",
+              defaultViewRange: data.prefs.defaultViewRange || localStorage.getItem("framebooks_default_range") || "lifetime",
             }));
           }
         }
@@ -3895,7 +3895,7 @@ function AdminPreferencesView() {
       if (typeof window !== "undefined" && prefs.defaultViewRange) {
         localStorage.setItem("framebooks_default_range", prefs.defaultViewRange);
       }
-      const res = await fetch("/api/admin/preferences", {
+      const res = await fetch("/api/user/preferences", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(prefs),
@@ -3929,7 +3929,7 @@ function AdminPreferencesView() {
           <div>
             <label className="block text-sm font-medium text-gray-300 mb-2">Default Currency</label>
             <select
-              value={prefs.currency}
+              value={prefs.currency || "LKR"}
               onChange={(e) => setPrefs({ ...prefs, currency: e.target.value })}
               className="w-full px-4 py-3 bg-transparent border border-border rounded-3xl text-foreground focus:outline-none focus:ring-2 focus:ring-brand-500/50"
             >
@@ -3942,7 +3942,7 @@ function AdminPreferencesView() {
           <div>
             <label className="block text-sm font-medium text-gray-300 mb-2">Default Dashboard View Range</label>
             <select
-              value={prefs.defaultViewRange || "this year"}
+              value={prefs.defaultViewRange || "lifetime"}
               onChange={(e) => setPrefs({ ...prefs, defaultViewRange: e.target.value })}
               className="w-full px-4 py-3 bg-transparent border border-border rounded-3xl text-foreground focus:outline-none focus:ring-2 focus:ring-brand-500/50"
             >
@@ -3967,22 +3967,6 @@ function AdminPreferencesView() {
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-300 mb-2">Analytics Auto-Refresh (sec)</label>
-            <select
-              value={prefs.autoRefresh}
-              onChange={(e) => setPrefs({ ...prefs, autoRefresh: e.target.value })}
-              className="w-full px-4 py-3 bg-transparent border border-border rounded-3xl text-foreground focus:outline-none focus:ring-2 focus:ring-brand-500/50"
-            >
-              <option value="15">15 seconds</option>
-              <option value="30">30 seconds</option>
-              <option value="60">60 seconds</option>
-              <option value="300">5 minutes</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-          <div>
             <label className="block text-sm font-medium text-gray-300 mb-2">Max Receipt Upload Size (MB)</label>
             <input
               type="number"
@@ -3995,21 +3979,13 @@ function AdminPreferencesView() {
           </div>
         </div>
 
-        <div className="pt-4 border-t border-border flex items-center justify-between">
+        <div className="pt-4 border-t border-border flex items-center justify-end">
           <button
             type="submit"
             disabled={saving}
-            className="px-6 py-3 bg-white text-black font-semibold rounded-3xl hover:opacity-95 transition-opacity"
+            className="px-6 py-3 bg-brand-500 hover:bg-brand-400 text-brand-950 font-bold rounded-3xl transition-colors cursor-pointer disabled:opacity-50 shadow-xs"
           >
             {saving ? "Saving..." : success ? "Preferences Saved!" : "Save Preferences"}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => window.open('/api/export', '_blank')}
-            className="px-6 py-3 bg-brand-500/10 text-brand-400 border border-brand-500/20 font-semibold rounded-3xl hover:bg-brand-500/20 transition-all"
-          >
-            Export Data to CSV
           </button>
         </div>
       </form>

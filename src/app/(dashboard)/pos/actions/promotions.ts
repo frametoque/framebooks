@@ -48,8 +48,8 @@ export async function loadPosPromotionsAction(): Promise<{
         t_trig.item_name as trigger_item_name,
         t_targ.item_name as target_item_name
       FROM pos_promotions p
-      LEFT JOIN admin_inventory t_trig ON p.trigger_item_id = t_trig.id
-      LEFT JOIN admin_inventory t_targ ON p.target_item_id = t_targ.id
+      LEFT JOIN inventory t_trig ON p.trigger_item_id = t_trig.id
+      LEFT JOIN inventory t_targ ON p.target_item_id = t_targ.id
       WHERE p.tenant_id = ${tenantId}
       ORDER BY p.active DESC, p.created_at DESC
     `;
@@ -229,7 +229,7 @@ export async function verifyManagerPosCodeAction(
     const bidxCode = blindIndex(cleanCode.toLowerCase(), tenantId);
     const rows = await sql`
       SELECT id, full_name, email, role, pos_manager_code, pos_manager_code_enc
-      FROM admin_users
+      FROM users
       WHERE tenant_id = ${tenantId}
         AND (
           pos_manager_code_bidx = ${bidxCode}
@@ -290,7 +290,7 @@ export async function getUserPosCodeAction(userId: number): Promise<{
   try {
     const rows = await sql`
       SELECT id, full_name, email, role, pos_manager_code, pos_manager_code_enc
-      FROM admin_users
+      FROM users
       WHERE id = ${userId} AND tenant_id = ${tenantId} AND deleted_at IS NULL
       LIMIT 1
     `;
@@ -304,7 +304,7 @@ export async function getUserPosCodeAction(userId: number): Promise<{
       try {
         posCode = decryptField(rows[0].pos_manager_code_enc, {
           tenantId,
-          table: "admin_users",
+          table: "users",
           column: "pos_manager_code",
           recordId: userId,
         });
@@ -358,14 +358,14 @@ export async function updateUserPosCodeAction(
     const bidxCode = blindIndex(cleanCode.toLowerCase(), tenantId);
     const encCode = encryptField(cleanCode, {
       tenantId,
-      table: "admin_users",
+      table: "users",
       column: "pos_manager_code",
       recordId: userId,
     });
 
     // Check if code is already taken by another user in this tenant
     const existing = await sql`
-      SELECT id, full_name FROM admin_users
+      SELECT id, full_name FROM users
       WHERE tenant_id = ${tenantId}
         AND id != ${userId}
         AND (
@@ -380,7 +380,7 @@ export async function updateUserPosCodeAction(
     }
 
     await sql`
-      UPDATE admin_users
+      UPDATE users
       SET pos_manager_code = ${cleanCode},
           pos_manager_code_enc = ${encCode},
           pos_manager_code_bidx = ${bidxCode}

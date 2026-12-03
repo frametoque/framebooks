@@ -21,7 +21,7 @@ export default async function PosPage() {
 
   const userRows = await sql`
     SELECT u.id, u.tenant_id, u.role, u.full_name, t.name as tenant_name, t.logo_url as tenant_logo_url, t.accent_color as tenant_accent_color
-    FROM admin_users u
+    FROM users u
     JOIN tenants t ON u.tenant_id = t.id
     WHERE LOWER(u.email) = ${email}
     LIMIT 1

@@ -128,7 +128,7 @@ export async function saveProductAction(data: {
     // Verify SKU uniqueness
     const idFilter = data.id ? sql`AND id::text != ${String(data.id)}` : sql``;
     const existingSku = await sql`
-      SELECT id FROM admin_inventory 
+      SELECT id FROM inventory 
       WHERE tenant_id::text = ${String(tenantId)} AND LOWER(sku) = LOWER(${sku})
         ${idFilter}
       LIMIT 1
@@ -148,7 +148,7 @@ export async function saveProductAction(data: {
     if (data.id) {
       // Update existing
       await sql`
-        UPDATE admin_inventory SET
+        UPDATE inventory SET
           item_name = ${data.item_name},
           category = ${data.category || 'General'},
           sku = ${sku},
@@ -181,7 +181,7 @@ export async function saveProductAction(data: {
     } else {
       // Create new
       const inserted = await sql`
-        INSERT INTO admin_inventory (
+        INSERT INTO inventory (
           tenant_id, item_name, category, sku, barcode, quantity,
           cost_price, selling_price, purchase_price, tax_rate, unit,
           reorder_level, status, notes, created_at, updated_at
@@ -292,7 +292,7 @@ export async function bulkStockTakeAction(items: Array<{
     const movements = [];
     for (const item of items) {
       const current = await sql`
-        SELECT quantity FROM admin_inventory WHERE id::text = ${String(item.id)} AND tenant_id::text = ${String(tenantId)}
+        SELECT quantity FROM inventory WHERE id::text = ${String(item.id)} AND tenant_id::text = ${String(tenantId)}
       `;
       if (current.length > 0) {
         const curQty = parseFloat(current[0].quantity || 0);

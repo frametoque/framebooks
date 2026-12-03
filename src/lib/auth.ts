@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { cookies } from "next/headers";
 import { NextAuthOptions, getServerSession } from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
 import CredentialsProvider from "next-auth/providers/credentials";
@@ -23,11 +24,11 @@ export const authOptions: NextAuthOptions = {
           throw new Error("Email and password are required.");
         }
 
-        const email = credentials.email.trim().toLowerCase();
+        const cleanEmail = credentials.email.trim().toLowerCase();
         const rows = await sql`
-          SELECT id, email, password_hash, full_name, system_role, is_banned, deleted_at, tenant_id, role
-          FROM admin_users 
-          WHERE LOWER(email) = ${email} 
+          SELECT id, email, password_hash, full_name, avatar_url, system_role, is_banned, deleted_at
+          FROM platform_admins
+          WHERE LOWER(email) = ${cleanEmail}
           LIMIT 1
         `;
 
@@ -59,11 +60,11 @@ export const authOptions: NextAuthOptions = {
         // Auto-upgrade legacy plaintext passwords to scrypt
         if (!user.password_hash.includes(':')) {
           const upgraded = hashPassword(credentials.password);
-          await sql`UPDATE admin_users SET password_hash = ${upgraded} WHERE id = ${user.id}`;
+          await sql`UPDATE platform_admins SET password_hash = ${upgraded} WHERE id = ${user.id}`;
         }
 
         // Record last login timestamp
-        await sql`UPDATE admin_users SET last_login_at = NOW() WHERE id = ${user.id}`;
+        await sql`UPDATE platform_admins SET last_login_at = NOW() WHERE id = ${user.id}`;
 
         return {
           id: String(user.id),
@@ -71,10 +72,11 @@ export const authOptions: NextAuthOptions = {
           name: user.full_name || 'Admin',
           image: user.avatar_url || null,
           dbId: user.id,
-          systemRole: user.system_role || 'user',
+          systemRole: user.system_role || 'admin',
           isBanned: !!user.is_banned,
-          tenantId: user.tenant_id,
-          role: user.role,
+          isAdminAccount: true,
+          tenantId: null,
+          role: null,
         } as any;
       },
     }),
@@ -88,22 +90,32 @@ export const authOptions: NextAuthOptions = {
         return true;
       }
 
+      // Skip SaaS users table upsert when Google OAuth is being used solely as Admin 2FA
+      if (account?.provider === 'google') {
+        try {
+          const cookieStore = await cookies();
+          if (cookieStore.get("framebooks-admin-2fa-pending")?.value) {
+            return true;
+          }
+        } catch {}
+      }
+
       const email = user.email.trim().toLowerCase();
       const avatarUrl = user.image || (profile as any)?.picture || null;
       // Check if user exists by email (case-insensitive)
-      const existing = await sql`SELECT id FROM admin_users WHERE LOWER(email) = ${email} LIMIT 1`;
+      const existing = await sql`SELECT id FROM users WHERE LOWER(email) = ${email} LIMIT 1`;
       
       if (existing.length === 0) {
         await sql`
-          INSERT INTO admin_users (email, full_name, avatar_url, role, last_login_at, created_at)
+          INSERT INTO users (email, full_name, avatar_url, role, last_login_at, created_at)
           VALUES (${email}, ${user.name || ''}, ${avatarUrl}, 'pending', NOW(), NOW())
           ON CONFLICT (email) DO UPDATE SET 
             last_login_at = NOW(),
-            avatar_url = COALESCE(EXCLUDED.avatar_url, admin_users.avatar_url)
+            avatar_url = COALESCE(EXCLUDED.avatar_url, users.avatar_url)
         `;
       } else {
         await sql`
-          UPDATE admin_users 
+          UPDATE users 
           SET full_name = COALESCE(full_name, ${user.name || ''}),
               avatar_url = COALESCE(${avatarUrl}, avatar_url),
               last_login_at = NOW()
@@ -124,11 +136,16 @@ export const authOptions: NextAuthOptions = {
         (session.user as any).isBanned = !!token?.isBanned;
         (session.user as any).tenantId = token?.tenantId;
         (session.user as any).role = token?.role;
+        if (token?.isAdminAccount) {
+          if (token?.name) session.user.name = token.name as string;
+          if (token?.picture) session.user.image = token.picture as string;
+          return session;
+        }
         if (token?.picture) {
           session.user.image = token.picture as string;
           try {
             await sql`
-              UPDATE admin_users 
+              UPDATE users 
               SET avatar_url = COALESCE(avatar_url, ${token.picture as string}) 
               WHERE LOWER(email) = ${email} AND avatar_url IS NULL
             `;
@@ -138,17 +155,17 @@ export const authOptions: NextAuthOptions = {
 
         // Keep last_login_at updated on active user sessions (throttled to 1 hour)
         sql`
-          UPDATE admin_users 
+          UPDATE users 
           SET last_login_at = NOW() 
           WHERE LOWER(email) = ${email} 
             AND (last_login_at IS NULL OR last_login_at < NOW() - INTERVAL '1 hour')
         `.catch(() => {});
 
-        // Always sync tenant_id and role from admin_users so workspace switching reflects immediately
+        // Always sync tenant_id and role from users so workspace switching reflects immediately
         try {
           const dbUser = await sql`
             SELECT id, tenant_id, role, system_role, is_banned, full_name, avatar_url 
-            FROM admin_users 
+            FROM users 
             WHERE LOWER(email) = ${email} 
             LIMIT 1
           `;
@@ -183,13 +200,14 @@ export const authOptions: NextAuthOptions = {
         if ((user as any).dbId) token.dbId = (user as any).dbId;
         if ((user as any).systemRole) token.systemRole = (user as any).systemRole;
         if ((user as any).isBanned !== undefined) token.isBanned = (user as any).isBanned;
+        if ((user as any).isAdminAccount) token.isAdminAccount = true;
         if ((user as any).tenantId) token.tenantId = (user as any).tenantId;
         if ((user as any).role) token.role = (user as any).role;
 
         // Ensure last_login_at is marked when a token is issued for user
         const loginEmail = (user.email || '').trim().toLowerCase();
-        if (loginEmail) {
-          sql`UPDATE admin_users SET last_login_at = NOW() WHERE LOWER(email) = ${loginEmail}`.catch(() => {});
+        if (loginEmail && !(user as any).isAdminAccount) {
+          sql`UPDATE users SET last_login_at = NOW() WHERE LOWER(email) = ${loginEmail}`.catch(() => {});
         }
       }
       if (profile) {
@@ -199,11 +217,11 @@ export const authOptions: NextAuthOptions = {
       }
 
       // Populate tenantId and dbId on the token if missing (e.g. initial OAuth login)
-      if (token.email && (token.tenantId === undefined || token.dbId === undefined)) {
+      if (!token.isAdminAccount && token.email && (token.tenantId === undefined || token.dbId === undefined)) {
         try {
           const dbUser = await sql`
             SELECT id, tenant_id, role, system_role, is_banned, full_name, avatar_url 
-            FROM admin_users 
+            FROM users 
             WHERE LOWER(email) = ${token.email} 
             LIMIT 1
           `;

@@ -139,7 +139,7 @@ export async function POST(
 
     /* 3. Financial calculations */
     const paymentsResult = await sql`
-      SELECT amount, description FROM public.admin_incomes WHERE invoice_id = ${invoice_id}
+      SELECT amount, description FROM public.incomes WHERE invoice_id = ${invoice_id}
     `;
     const nonAdvancePayments = paymentsResult
       .filter((p: any) => !String(p.description || '').toLowerCase().startsWith('advance'))

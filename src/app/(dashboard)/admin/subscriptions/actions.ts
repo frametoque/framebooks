@@ -39,7 +39,7 @@ export async function getSubscriptionsList({
     FROM subscriptions s
     LEFT JOIN plans p ON s.plan_id = p.id
     LEFT JOIN tenants t ON s.tenant_id = t.id
-    LEFT JOIN admin_users u ON s.user_id = u.id
+    LEFT JOIN users u ON s.user_id = u.id
     WHERE (${searchPattern}::text IS NULL OR t.name ILIKE ${searchPattern} OR u.email ILIKE ${searchPattern} OR u.full_name ILIKE ${searchPattern})
       AND (${plan || null}::text IS NULL OR p.key = ${plan} OR LOWER(p.name) = LOWER(${plan}))
       AND (${status || null}::text IS NULL OR s.status = ${status})
@@ -53,7 +53,7 @@ export async function getSubscriptionsList({
     FROM subscriptions s
     LEFT JOIN plans p ON s.plan_id = p.id
     LEFT JOIN tenants t ON s.tenant_id = t.id
-    LEFT JOIN admin_users u ON s.user_id = u.id
+    LEFT JOIN users u ON s.user_id = u.id
     WHERE (${searchPattern}::text IS NULL OR t.name ILIKE ${searchPattern} OR u.email ILIKE ${searchPattern} OR u.full_name ILIKE ${searchPattern})
       AND (${plan || null}::text IS NULL OR p.key = ${plan} OR LOWER(p.name) = LOWER(${plan}))
       AND (${status || null}::text IS NULL OR s.status = ${status})
@@ -150,7 +150,7 @@ export async function getWorkspacesAndSubscriptionsList({
     ) cp ON true
     LEFT JOIN LATERAL (
       SELECT id, email, full_name, role, system_role, is_banned
-      FROM admin_users 
+      FROM users 
       WHERE (tenant_id = t.id AND role = 'owner')
          OR (email IS NOT NULL AND t.owner_email IS NOT NULL AND LOWER(email) = LOWER(t.owner_email))
       ORDER BY CASE WHEN LOWER(email) = LOWER(t.owner_email) THEN 0 ELSE 1 END
@@ -197,7 +197,7 @@ export async function getWorkspacesAndSubscriptionsList({
           WHERE tenant_id = t.id AND addon_key = 'pos' AND status = 'active' 
             AND (expires_at IS NULL OR expires_at > NOW())
         ) AS pos_active
-      FROM admin_users u
+      FROM users u
       JOIN tenants t ON u.tenant_id = t.id
       WHERE u.tenant_id = ANY(${tenantIds})
         AND u.deleted_at IS NULL
@@ -250,11 +250,11 @@ export async function checkDowngradeEligibility(tenantId: number, targetPlanKey:
 
   const [invCount, incCount, expCount, clientCount, accCount, teamCount] = await Promise.all([
     sql`SELECT COUNT(*) FROM invoices WHERE tenant_id = ${tenantId}`,
-    sql`SELECT COUNT(*) FROM admin_incomes WHERE tenant_id = ${tenantId}`,
-    sql`SELECT COUNT(*) FROM admin_expenses WHERE tenant_id = ${tenantId}`,
-    sql`SELECT COUNT(*) FROM admin_clients WHERE tenant_id = ${tenantId}`,
+    sql`SELECT COUNT(*) FROM incomes WHERE tenant_id = ${tenantId}`,
+    sql`SELECT COUNT(*) FROM expenses WHERE tenant_id = ${tenantId}`,
+    sql`SELECT COUNT(*) FROM clients WHERE tenant_id = ${tenantId}`,
     sql`SELECT COUNT(*) FROM accounts WHERE tenant_id = ${tenantId}`,
-    sql`SELECT COUNT(*) FROM admin_users WHERE tenant_id = ${tenantId}`,
+    sql`SELECT COUNT(*) FROM users WHERE tenant_id = ${tenantId}`,
   ]);
 
   const currentUsage = {
@@ -418,7 +418,7 @@ export async function changeSubscriptionPlan({
   } else {
     // Create new subscription record if workspace didn't have one
     const userRows = await sql`
-      SELECT id FROM admin_users 
+      SELECT id FROM users 
       WHERE tenant_id = ${effectiveTenantId} AND deleted_at IS NULL
       ORDER BY (CASE WHEN role = 'owner' THEN 1 ELSE 2 END), id ASC 
       LIMIT 1
@@ -532,7 +532,7 @@ export async function createManualSubscription({
     return d;
   })();
 
-  const ownerRows = await sql`SELECT id FROM admin_users WHERE tenant_id = ${tenantId} LIMIT 1`;
+  const ownerRows = await sql`SELECT id FROM users WHERE tenant_id = ${tenantId} LIMIT 1`;
   const userId = ownerRows.length > 0 ? ownerRows[0].id : null;
 
   // Insert subscription
@@ -849,24 +849,24 @@ export async function adminDeleteBusiness({
   }
 
   // Find associated users
-  const memberRows = await sql`SELECT id, email FROM admin_users WHERE tenant_id = ${tenantId}`;
+  const memberRows = await sql`SELECT id, email FROM users WHERE tenant_id = ${tenantId}`;
   const memberEmails = memberRows.map((m: any) => m.email);
 
   // Safely cascade delete workspace records
   try {
     // 1. Line items if tables exist
     await sql`DELETE FROM invoice_items WHERE invoice_id IN (SELECT id FROM invoices WHERE tenant_id = ${tenantId})`.catch(() => {});
-    await sql`DELETE FROM quotation_items WHERE quotation_id IN (SELECT id FROM admin_quotations WHERE tenant_id = ${tenantId})`.catch(() => {});
+    await sql`DELETE FROM quotation_items WHERE quotation_id IN (SELECT id FROM quotations WHERE tenant_id = ${tenantId})`.catch(() => {});
 
     // 2. Core entities
     await sql`DELETE FROM invoices WHERE tenant_id = ${tenantId}`.catch(() => {});
-    await sql`DELETE FROM admin_quotations WHERE tenant_id = ${tenantId}`.catch(() => {});
-    await sql`DELETE FROM admin_incomes WHERE tenant_id = ${tenantId}`.catch(() => {});
-    await sql`DELETE FROM admin_expenses WHERE tenant_id = ${tenantId}`.catch(() => {});
-    await sql`DELETE FROM admin_scheduled_expenses WHERE tenant_id = ${tenantId}`.catch(() => {});
-    await sql`DELETE FROM admin_clients WHERE tenant_id = ${tenantId}`.catch(() => {});
-    await sql`DELETE FROM admin_inventory WHERE tenant_id = ${tenantId}`.catch(() => {});
-    await sql`DELETE FROM admin_transfers WHERE tenant_id = ${tenantId}`.catch(() => {});
+    await sql`DELETE FROM quotations WHERE tenant_id = ${tenantId}`.catch(() => {});
+    await sql`DELETE FROM incomes WHERE tenant_id = ${tenantId}`.catch(() => {});
+    await sql`DELETE FROM expenses WHERE tenant_id = ${tenantId}`.catch(() => {});
+    await sql`DELETE FROM scheduled_expenses WHERE tenant_id = ${tenantId}`.catch(() => {});
+    await sql`DELETE FROM clients WHERE tenant_id = ${tenantId}`.catch(() => {});
+    await sql`DELETE FROM inventory WHERE tenant_id = ${tenantId}`.catch(() => {});
+    await sql`DELETE FROM transfers WHERE tenant_id = ${tenantId}`.catch(() => {});
     await sql`DELETE FROM accounts WHERE tenant_id = ${tenantId}`.catch(() => {});
     await sql`DELETE FROM audit_logs WHERE tenant_id = ${tenantId}`.catch(() => {});
 
@@ -878,7 +878,7 @@ export async function adminDeleteBusiness({
     await sql`DELETE FROM user_notes WHERE tenant_id = ${tenantId}`.catch(() => {});
 
     // 4. Unlink team members so their user records are preserved, but unlinked from the deleted workspace
-    await sql`UPDATE admin_users SET tenant_id = NULL, role = 'owner' WHERE tenant_id = ${tenantId}`.catch(() => {});
+    await sql`UPDATE users SET tenant_id = NULL, role = 'owner' WHERE tenant_id = ${tenantId}`.catch(() => {});
 
     // 5. Delete tenant
     await sql`DELETE FROM tenants WHERE id = ${tenantId}`;

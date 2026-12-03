@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const userRows = await sql`
-      SELECT u.tenant_id FROM admin_users u WHERE LOWER(u.email) = ${session.user.email.toLowerCase()} LIMIT 1
+      SELECT u.tenant_id FROM users u WHERE LOWER(u.email) = ${session.user.email.toLowerCase()} LIMIT 1
     `;
     const tenantId = userRows[0]?.tenant_id ? Number(userRows[0].tenant_id) : null;
     if (!tenantId) {

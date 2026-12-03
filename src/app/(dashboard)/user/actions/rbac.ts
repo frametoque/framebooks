@@ -57,7 +57,7 @@ export async function getUserContext() {
 
   const userRows = await sql`
     SELECT id, tenant_id, role 
-    FROM admin_users 
+    FROM users 
     WHERE (id = ${safeId} AND ${safeId} > 0)
        OR (email IS NOT NULL AND LOWER(email) = ${email || ''})
     LIMIT 1

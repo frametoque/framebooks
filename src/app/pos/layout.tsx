@@ -7,6 +7,8 @@ import sql from "@/lib/db";
 import { getPosAddonStatus } from "@/lib/pos/entitlement";
 import { hasGranularPermission, isCashierOnlyUser } from "@/app/(dashboard)/user/actions/rbac";
 import { generateTenantThemeCss, DEFAULT_ACCENT_HEX, resolvePaletteId } from "@/lib/theme/accent";
+import { getMaintenanceAccessStatus } from "@/lib/maintenance";
+import { MaintenanceScreen } from "@/components/MaintenanceScreen";
 import Link from "next/link";
 import { Lock, ArrowLeft, ShieldAlert } from "lucide-react";
 import { MdPointOfSale } from "react-icons/md";
@@ -18,7 +20,7 @@ export async function generateMetadata(): Promise<Metadata> {
     try {
       const userRows = await sql`
         SELECT t.name as tenant_name
-        FROM admin_users u
+        FROM users u
         JOIN tenants t ON u.tenant_id = t.id
         WHERE LOWER(u.email) = ${session.user.email.toLowerCase()}
         LIMIT 1
@@ -41,12 +43,18 @@ export default async function PosRootLayout({ children }: { children: React.Reac
     redirect("/login?callbackUrl=/pos");
   }
 
+  // Gate non-allowlisted workspaces before querying POS / user DB tables
+  const maintenance = await getMaintenanceAccessStatus(session);
+  if (maintenance.active && !maintenance.allowed) {
+    return <MaintenanceScreen message={maintenance.message} />;
+  }
+
   const email = session.user.email.toLowerCase();
 
   // Resolve user, role and tenant
   const userRows = await sql`
     SELECT u.id, u.tenant_id, u.role, u.full_name, t.name as tenant_name, t.plan, t.accent_color
-    FROM admin_users u
+    FROM users u
     JOIN tenants t ON u.tenant_id = t.id
     WHERE LOWER(u.email) = ${email}
     LIMIT 1

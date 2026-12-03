@@ -76,7 +76,7 @@ export async function logSystemAction(task: string) {
     }
 
     await sql`
-      INSERT INTO admin_system_logs (task, device_ip, device_os, device_type, user_email, tenant_id)
+      INSERT INTO system_logs (task, device_ip, device_os, device_type, user_email, tenant_id)
       VALUES (${cleanTask}, ${ip}, ${os}, ${device === "Desktop" ? type : `${device} (${type})`}, ${userEmail}, ${tenantId})
     `;
   } catch (error) {
@@ -89,7 +89,7 @@ export async function getSystemLogs() {
   try {
     // Auto-delete logs older than 3 months
     await sql`
-      DELETE FROM admin_system_logs 
+      DELETE FROM system_logs 
       WHERE timestamp < NOW() - INTERVAL '3 months'
     `;
   } catch (err) {
@@ -105,7 +105,7 @@ export async function getSystemLogs() {
 
     const logs = await sql`
       SELECT id, task, timestamp, device_ip, device_os, device_type, user_email
-      FROM admin_system_logs
+      FROM system_logs
       WHERE tenant_id = ${tenantId}
       ORDER BY timestamp DESC
       LIMIT 100
@@ -126,7 +126,7 @@ export async function clearSystemLogs() {
     const tenantId = session?.user?.tenantId || null;
     if (!tenantId) return false;
 
-    await sql`DELETE FROM admin_system_logs WHERE tenant_id = ${tenantId}`;
+    await sql`DELETE FROM system_logs WHERE tenant_id = ${tenantId}`;
     await logSystemAction("Cleared all system logs");
     return true;
   } catch (error) {

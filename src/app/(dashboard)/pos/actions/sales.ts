@@ -138,7 +138,7 @@ export async function getOrCreateShiftAction(openingCash: number = 0, notes?: st
     }
 
     // Fetch user name
-    const userRow = await sql`SELECT full_name FROM admin_users WHERE id = ${userId} LIMIT 1`;
+    const userRow = await sql`SELECT full_name FROM users WHERE id = ${userId} LIMIT 1`;
     const userName = userRow[0]?.full_name || 'Cashier';
 
     // Calculate next sequential shift number for this specific tenant
@@ -262,7 +262,7 @@ export async function closeShiftAction(shiftId: number, closingCash: number, not
  * Core Checkout Service:
  * 1. Decrements stock in atomic DB transaction.
  * 2. Creates accounting invoice in `invoices` and `invoice_items`.
- * 3. Creates income entry in `admin_incomes` (posted directly to existing ledger).
+ * 3. Creates income entry in `incomes` (posted directly to existing ledger).
  * 4. Records POS receipt in `pos_orders`.
  */
 export async function checkoutPosOrderAction(payload: CheckoutPayload, shiftId?: number | null) {
@@ -280,20 +280,20 @@ export async function checkoutPosOrderAction(payload: CheckoutPayload, shiftId?:
 
   try {
     // 1. Resolve User Name
-    const userRow = await sql`SELECT full_name FROM admin_users WHERE id = ${userId} LIMIT 1`;
+    const userRow = await sql`SELECT full_name FROM users WHERE id = ${userId} LIMIT 1`;
     const userName = userRow[0]?.full_name || 'Cashier';
 
     // 2. Generate unique order number and invoice number
     const orderNumber = await generateOrderNumber(tenantId);
     const invoiceId = await generateInvoiceId(tenantId);
 
-    // 3. Resolve customer / client in admin_clients
+    // 3. Resolve customer / client in clients
     const customerName = (payload.customerName || 'Walk-in Customer').trim();
     const customerPhone = payload.customerPhone?.trim() || null;
 
     let clientId: string | null = null;
     const clientRows = await sql`
-      SELECT id FROM admin_clients 
+      SELECT id FROM clients 
       WHERE tenant_id = ${tenantId} AND (LOWER(full_name) = LOWER(${customerName}))
       LIMIT 1
     `;
@@ -302,7 +302,7 @@ export async function checkoutPosOrderAction(payload: CheckoutPayload, shiftId?:
     } else {
       clientId = 'C-POS-' + Date.now();
       await sql`
-        INSERT INTO admin_clients (id, full_name, phone, active, tenant_id)
+        INSERT INTO clients (id, full_name, phone, active, tenant_id)
         VALUES (${clientId}, ${customerName}, ${customerPhone}, true, ${tenantId})
       `;
     }
@@ -358,7 +358,7 @@ export async function checkoutPosOrderAction(payload: CheckoutPayload, shiftId?:
       for (const mov of stockMovements) {
         const itemRows = await trx`
           SELECT id, item_name, quantity, sku
-          FROM admin_inventory
+          FROM inventory
           WHERE id::text = ${String(mov.inventoryId)} AND (tenant_id::text = ${String(tenantId)} OR tenant_id IS NULL)
           FOR UPDATE
         `;
@@ -378,7 +378,7 @@ export async function checkoutPosOrderAction(payload: CheckoutPayload, shiftId?:
         }
 
         await trx`
-          UPDATE admin_inventory
+          UPDATE inventory
           SET quantity = ${newQty},
               status = ${newQty <= 0 ? 'Out of Stock' : 'Available'},
               updated_at = NOW()
@@ -431,9 +431,9 @@ export async function checkoutPosOrderAction(payload: CheckoutPayload, shiftId?:
         `;
       }
 
-      // d. Insert Income into existing `admin_incomes` table
+      // d. Insert Income into existing `incomes` table
       await trx`
-        INSERT INTO admin_incomes (
+        INSERT INTO incomes (
           date, amount, description, category, payment_method, invoice_id, client_id, account_id, tenant_id
         ) VALUES (
           ${today}, ${payload.totalAmount}, ${`POS Sale #${orderNumber}`}, 'Sales', ${payload.paymentMethod},
@@ -545,13 +545,13 @@ export async function refundPosOrderAction(orderId: number, reason: string = 'Cu
       // 1. Restore stock
       for (const item of items) {
         const itemRows = await trx`
-          SELECT id, quantity FROM admin_inventory WHERE id::text = ${String(item.id)} AND (tenant_id::text = ${String(tenantId)} OR tenant_id IS NULL) FOR UPDATE
+          SELECT id, quantity FROM inventory WHERE id::text = ${String(item.id)} AND (tenant_id::text = ${String(tenantId)} OR tenant_id IS NULL) FOR UPDATE
         `;
         if (itemRows.length > 0) {
           const curQty = parseFloat(itemRows[0].quantity || 0);
           const newQty = curQty + item.quantity;
           await trx`
-            UPDATE admin_inventory
+            UPDATE inventory
             SET quantity = ${newQty}, status = 'Available', updated_at = NOW()
             WHERE id::text = ${String(item.id)} AND (tenant_id::text = ${String(tenantId)} OR tenant_id IS NULL)
           `;
@@ -586,9 +586,9 @@ export async function refundPosOrderAction(orderId: number, reason: string = 'Cu
         `;
       }
 
-      // 4. Remove income record from admin_incomes so refunded POS sale is removed from income
+      // 4. Remove income record from incomes so refunded POS sale is removed from income
       await trx`
-        DELETE FROM admin_incomes
+        DELETE FROM incomes
         WHERE tenant_id = ${tenantId}
           AND (
             (invoice_id IS NOT NULL AND invoice_id = ${order.invoice_id || ''})
@@ -675,13 +675,13 @@ export async function voidPosOrderAction(orderId: number, reason: string = 'Void
       // 1. Restore stock
       for (const item of items) {
         const itemRows = await trx`
-          SELECT id, quantity FROM admin_inventory WHERE id::text = ${String(item.id)} AND (tenant_id::text = ${String(tenantId)} OR tenant_id IS NULL) FOR UPDATE
+          SELECT id, quantity FROM inventory WHERE id::text = ${String(item.id)} AND (tenant_id::text = ${String(tenantId)} OR tenant_id IS NULL) FOR UPDATE
         `;
         if (itemRows.length > 0) {
           const curQty = parseFloat(itemRows[0].quantity || 0);
           const newQty = curQty + item.quantity;
           await trx`
-            UPDATE admin_inventory
+            UPDATE inventory
             SET quantity = ${newQty}, status = 'Available', updated_at = NOW()
             WHERE id::text = ${String(item.id)} AND (tenant_id::text = ${String(tenantId)} OR tenant_id IS NULL)
           `;
@@ -716,9 +716,9 @@ export async function voidPosOrderAction(orderId: number, reason: string = 'Void
         `;
       }
 
-      // 4. Remove income record from admin_incomes so voided POS sale is removed from income
+      // 4. Remove income record from incomes so voided POS sale is removed from income
       await trx`
-        DELETE FROM admin_incomes
+        DELETE FROM incomes
         WHERE tenant_id = ${tenantId}
           AND (
             (invoice_id IS NOT NULL AND invoice_id = ${order.invoice_id || ''})
@@ -837,7 +837,7 @@ export async function loadPosOrdersAction(options?: {
  * Edit POS Order items (quantity adjustment, replacement, or item removal)
  * without full refund and re-entry.
  * Automatically recalculates inventory delta, updates stock_movements,
- * updates pos_orders, linked invoices, and admin_incomes.
+ * updates pos_orders, linked invoices, and incomes.
  */
 export async function editPosOrderAction(
   orderId: number,
@@ -857,7 +857,7 @@ export async function editPosOrderAction(
   }
 
   try {
-    const userRow = await sql`SELECT full_name FROM admin_users WHERE id = ${userId} LIMIT 1`;
+    const userRow = await sql`SELECT full_name FROM users WHERE id = ${userId} LIMIT 1`;
     const userName = userRow[0]?.full_name || 'Cashier';
 
     const orderRows = await sql`
@@ -945,7 +945,7 @@ export async function editPosOrderAction(
       for (const adj of inventoryAdjustments) {
         const itemRows = await trx`
           SELECT id, item_name, quantity, sku
-          FROM admin_inventory
+          FROM inventory
           WHERE id::text = ${String(adj.inventoryId)} AND (tenant_id::text = ${String(tenantId)} OR tenant_id IS NULL)
           FOR UPDATE
         `;
@@ -962,7 +962,7 @@ export async function editPosOrderAction(
           }
 
           await trx`
-            UPDATE admin_inventory
+            UPDATE inventory
             SET quantity = ${newQty},
                 status = ${newQty <= 0 ? 'Out of Stock' : 'Available'},
                 updated_at = NOW()
@@ -1029,9 +1029,9 @@ export async function editPosOrderAction(
         }
       }
 
-      // 4. Update admin_incomes amount
+      // 4. Update incomes amount
       await trx`
-        UPDATE admin_incomes SET
+        UPDATE incomes SET
           amount = ${newTotal}
         WHERE tenant_id = ${tenantId}
           AND (

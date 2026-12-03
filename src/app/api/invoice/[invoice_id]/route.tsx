@@ -48,7 +48,7 @@ export async function GET(request, { params }) {
         COALESCE(ac.full_name, i.user_email) as client_name,
         ac.address as billing_address
       FROM public.invoices i
-      LEFT JOIN public.admin_clients ac ON LOWER(i.user_email) = LOWER(ac.email)
+      LEFT JOIN public.clients ac ON LOWER(i.user_email) = LOWER(ac.email)
       LEFT JOIN public.bank_accs ba ON COALESCE(i.bank_account_id, (SELECT id FROM public.bank_accs WHERE is_default = 1 LIMIT 1)) = ba.id
       WHERE i.invoice_id = ${invoice_id} AND LOWER(i.user_email) = LOWER(${userEmail})
     `;
@@ -74,7 +74,7 @@ export async function GET(request, { params }) {
     // Fetch payments history
     const paymentsResult = await sql`
       SELECT id, date, amount, payment_method, description, receipt_url 
-      FROM public.admin_incomes 
+      FROM public.incomes 
       WHERE invoice_id = ${invoice_id}
       ORDER BY date DESC
     `;
