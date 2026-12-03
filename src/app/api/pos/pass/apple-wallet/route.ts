@@ -11,7 +11,7 @@ const PASS_TYPE_ID = (process.env.APPLE_PASS_TYPE_ID     ?? "").trim();
 const TEAM_ID      = (process.env.APPLE_TEAM_ID          ?? "").trim();
 const CERT_B64     = (process.env.APPLE_CERT_P12_BASE64  ?? "").trim().replace(/%$/g, "");
 const CERT_PASS    = (process.env.APPLE_CERT_P12_PASSWORD ?? "").trim();
-const APP_URL      = (process.env.NEXT_PUBLIC_APP_URL     ?? "https://app.framebooks.com").trim();
+const APP_URL      = (process.env.NEXT_PUBLIC_APP_URL     ?? "https://books.frametoque.com").trim();
 
 /**
  * Extract PEM-encoded cert and private key from a PKCS#12 buffer.

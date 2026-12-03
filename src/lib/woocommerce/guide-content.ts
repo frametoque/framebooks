@@ -5,7 +5,11 @@ export const WOO_CORE_TOPICS = [
 ] as const;
 
 export function getWebhookDeliveryUrl(tenantId: number | string): string {
-  const baseUrl = process.env.NEXTAUTH_URL || process.env.APP_URL || "https://framebooks.com";
+  const baseUrl =
+    process.env.NEXT_PUBLIC_APP_URL ||
+    process.env.NEXTAUTH_URL ||
+    process.env.APP_URL ||
+    "https://books.frametoque.com";
   return `${baseUrl.replace(/\/+$/, "")}/api/integrations/woocommerce/webhook/${tenantId}`;
 }
 

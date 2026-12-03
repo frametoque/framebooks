@@ -34,7 +34,7 @@ export async function GET(req: Request) {
     },
   });
 
-  // Need to save the challenge temporarily, simplified for demo using a cookie
+  // Persist WebAuthn registration challenge temporarily in an HttpOnly cookie
   const response = NextResponse.json(options);
   response.cookies.set('currentChallenge', options.challenge, {
     httpOnly: true,

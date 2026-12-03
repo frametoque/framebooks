@@ -27,7 +27,7 @@ export function getWebhookDeliveryUrl(tenantId: number): string {
     process.env.NEXT_PUBLIC_APP_URL ||
     process.env.APP_URL ||
     process.env.NEXTAUTH_URL ||
-    "https://framebooks.com";
+    "https://books.frametoque.com";
 
   // If NEXTAUTH_URL is localhost but NEXT_PUBLIC_APP_URL has a public domain, prefer the public domain
   if (baseUrl.includes("localhost") && process.env.NEXT_PUBLIC_APP_URL && !process.env.NEXT_PUBLIC_APP_URL.includes("localhost")) {

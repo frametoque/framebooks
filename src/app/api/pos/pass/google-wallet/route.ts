@@ -7,7 +7,7 @@ import { getUserContext } from "@/app/(dashboard)/user/actions/rbac";
 const ISSUER_ID    = (process.env.GOOGLE_WALLET_ISSUER_ID    ?? "").trim();
 const CLIENT_EMAIL = (process.env.GOOGLE_WALLET_CLIENT_EMAIL ?? "").trim();
 const PRIVATE_KEY  = (process.env.GOOGLE_WALLET_PRIVATE_KEY  ?? "").trim().replace(/\\n/g, "\n");
-const APP_URL      = (process.env.NEXT_PUBLIC_APP_URL         ?? "https://app.framebooks.com").trim();
+const APP_URL      = (process.env.NEXT_PUBLIC_APP_URL         ?? "https://books.frametoque.com").trim();
 const ASSET_URL    = (process.env.WALLET_ASSET_BASE_URL ?? APP_URL).trim();
 
 const CLASS_SUFFIX = "pos_admin_pass_v2";
