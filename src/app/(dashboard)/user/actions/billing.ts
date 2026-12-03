@@ -2,11 +2,12 @@
 
 import sql from "@/lib/db";
 import { getTenantId } from "./actions";
+import { requirePermission } from "./rbac";
 import { auth } from "@/lib/auth";
 import { uploadToR2 } from "@/lib/r2";
 import { getActivePlans, DBPlan } from "@/lib/plans-db";
 import { revalidatePath } from "next/cache";
-import { getPosAddonStatus, grantPosAddon, revokePosAddon, requestPosAddon } from "@/lib/pos/entitlement";
+import { getPosAddonStatus, getPosAddonPricing, grantPosAddon, revokePosAddon, requestPosAddon } from "@/lib/pos/entitlement";
 
 export async function getAvailablePlansAction(): Promise<{ success: boolean; plans: DBPlan[] }> {
   try {
@@ -18,26 +19,29 @@ export async function getAvailablePlansAction(): Promise<{ success: boolean; pla
   }
 }
 
-import { createCheckoutSession, completeSandboxCheckout, getGatewayStatus } from "@/lib/payment-gateway";
+import { createCheckoutSession, completeSandboxCheckout, getGatewayStatus, isLiveEnvironment } from "@/lib/payment-gateway";
 import { addPackageGatewayFee } from "@/lib/payment-gateway/fee";
 
 export async function getGatewayStatusAction() {
   try {
     return { success: true, status: getGatewayStatus() };
   } catch (err: any) {
-    return { success: false, error: err.message };
+    return { success: false, error: "Failed to check gateway status." };
   }
 }
 
 export async function clearWorkspacePaymentsAction() {
   try {
-    const tenantId = await getTenantId();
-    if (!tenantId) return { success: false, error: "Unauthorized" };
-    await sql`DELETE FROM payments WHERE tenant_id = ${Number(tenantId)}`.catch(() => {});
-    revalidatePath("/user/settings");
-    return { success: true };
-  } catch (err: any) {
-    return { success: false, error: err.message };
+    const { error: rbacError, context } = await requirePermission("billing", "manage");
+    if (rbacError || !context?.tenantId) {
+      return { success: false, error: rbacError || "Unauthorized" };
+    }
+    return {
+      success: false,
+      error: "Payment ledger records are immutable for audit compliance and cannot be deleted.",
+    };
+  } catch {
+    return { success: false, error: "Operation not permitted." };
   }
 }
 
@@ -46,28 +50,6 @@ export async function getSubscriptionHistory() {
     const tenantId = await getTenantId();
     if (!tenantId) {
       return { success: false, error: "Unauthorized" };
-    }
-
-    const { session } = await auth().catch(() => ({ session: null }));
-    const sessionEmail = (session?.user?.email || "").toLowerCase();
-
-    // Check if workspace is 'itsnelitha' / 'nelitha' / 'itselitha' (testing workspace) - clear test past payments as requested
-    const tenantRows = await sql`
-      SELECT id, name, owner_email, email 
-      FROM tenants 
-      WHERE id = ${Number(tenantId)} 
-      LIMIT 1
-    `.catch(() => []);
-    const t = tenantRows[0];
-    const textToCheck = `${t?.name || ""} ${t?.owner_email || ""} ${t?.email || ""} ${sessionEmail}`.toLowerCase();
-    
-    if (
-      textToCheck.includes("itsnelitha") ||
-      textToCheck.includes("nelitha") ||
-      textToCheck.includes("itselitha")
-    ) {
-      await sql`DELETE FROM payments WHERE tenant_id = ${Number(tenantId)}`.catch(() => {});
-      return { success: true, history: [] };
     }
 
     // Query payments table for this tenant
@@ -154,10 +136,15 @@ export async function activateSandboxSubscriptionAction(params: {
   billingCycle: "monthly" | "yearly";
 }) {
   try {
-    const tenantId = await getTenantId();
-    if (!tenantId) {
-      return { success: false, error: "Unauthorized" };
+    if (isLiveEnvironment() || process.env.NODE_ENV === "production") {
+      return { success: false, error: "Sandbox subscription activation is disabled in production." };
     }
+
+    const { error: rbacError, context } = await requirePermission("billing", "manage");
+    if (rbacError || !context?.tenantId) {
+      return { success: false, error: rbacError || "Unauthorized" };
+    }
+    const tenantId = context.tenantId;
 
     const { userId } = await auth();
 
@@ -166,10 +153,13 @@ export async function activateSandboxSubscriptionAction(params: {
       WHERE LOWER(name) = LOWER(${params.planName}) OR LOWER(key) = LOWER(${params.planName})
       LIMIT 1
     `;
+    if (planRows.length === 0) {
+      return { success: false, error: "Invalid plan selected." };
+    }
 
     const baseAmount = params.billingCycle === "yearly" 
-      ? Number(planRows[0]?.price_yearly || 25000) 
-      : Number(planRows[0]?.price_monthly || 2500);
+      ? Number(planRows[0].price_yearly) 
+      : Number(planRows[0].price_monthly);
     const amount = addPackageGatewayFee(baseAmount, params.billingCycle);
 
     const sessionId = `SB-UPGRADE-${tenantId}-${Date.now().toString().slice(-6)}`;
@@ -186,7 +176,7 @@ export async function activateSandboxSubscriptionAction(params: {
     return res;
   } catch (err: any) {
     console.error("Error activating sandbox subscription:", err);
-    return { success: false, error: err.message };
+    return { success: false, error: "Failed to activate sandbox subscription." };
   }
 }
 
@@ -1003,20 +993,69 @@ export async function getTenantPosAddonAction() {
 
 export async function enablePosAddonAction() {
   try {
-    const tenantId = await getTenantId();
-    if (!tenantId) return { success: false, error: "Unauthorized" };
+    const { error: rbacError, context } = await requirePermission("billing", "manage");
+    if (rbacError || !context?.tenantId) {
+      return { success: false, error: rbacError || "Unauthorized" };
+    }
+    const tenantId = Number(context.tenantId);
 
     const status = await getPosAddonStatus(tenantId);
     if (!status.canPurchase && status.currentPlan.toLowerCase() === 'free') {
       return { success: false, error: "POS add-on requires a Pro or Pro Plus plan." };
     }
+    if (status.hasAddon) {
+      return { success: true };
+    }
 
-    await grantPosAddon(tenantId, { billingInterval: 'monthly' });
+    const pricing = await getPosAddonPricing();
+    const price = pricing.priceMonthly;
+
+    // Require verified wallet debit before activating paid POS add-on in production
+    if (isLiveEnvironment() || process.env.NODE_ENV === "production") {
+      const chargeResult = await sql.begin(async (sqlTx) => {
+        const rows = await sqlTx`
+          SELECT wallet_balance FROM tenants WHERE id = ${tenantId} FOR UPDATE
+        `;
+        const currentBalance = Number(rows[0]?.wallet_balance || 0);
+        if (currentBalance < price) {
+          return { sufficient: false as const, currentBalance };
+        }
+        const newBalance = Math.round((currentBalance - price) * 100) / 100;
+        const ref = `POS-ADDON-${tenantId}-${Date.now().toString().slice(-6)}`;
+
+        await sqlTx`UPDATE tenants SET wallet_balance = ${newBalance} WHERE id = ${tenantId}`;
+        await sqlTx`
+          INSERT INTO workspace_wallet_transactions (
+            tenant_id, amount, type, description, provider, provider_reference, balance_after
+          ) VALUES (
+            ${tenantId}, ${-price}, 'subscription_fee', 'Point of Sale (POS) monthly add-on activation', 'wallet', ${ref}, ${newBalance}
+          )
+        `;
+        await sqlTx`
+          INSERT INTO payments (
+            tenant_id, user_id, amount, currency, method, provider, provider_reference, status, notes, paid_at, created_at
+          ) VALUES (
+            ${tenantId}, ${context.userId ? Number(context.userId) : null}, ${price}, 'LKR', 'wallet', 'wallet', ${ref}, 'paid', 'POS add-on monthly activation', NOW(), NOW()
+          )
+        `;
+        return { sufficient: true as const };
+      });
+
+      if (!chargeResult.sufficient) {
+        return {
+          success: false,
+          error: `Insufficient workspace wallet balance (LKR ${chargeResult.currentBalance.toLocaleString()}). Please recharge LKR ${price.toLocaleString()} in your wallet above to activate POS.`,
+        };
+      }
+    }
+
+    await grantPosAddon(tenantId, { billingInterval: 'monthly', price });
     revalidatePath("/user/settings");
     revalidatePath("/pos");
     return { success: true };
   } catch (err: any) {
-    return { success: false, error: err.message };
+    console.error("enablePosAddonAction error:", err);
+    return { success: false, error: "Failed to activate POS add-on." };
   }
 }
 

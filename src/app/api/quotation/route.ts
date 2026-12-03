@@ -50,12 +50,23 @@ export async function POST(req: NextRequest) {
     .map((i) => `${i.serviceTitle} – ${i.tier}`)
     .join(", ")}`;
 
-  // Determine target tenant context
-  const { session } = await auth();
-  let targetTenantId = (session?.user as any)?.tenantId;
+  // Require authenticated workspace context
+  const { userId, session } = await auth();
+  if (!userId && !session?.user?.email) {
+    return NextResponse.json({ error: "Unauthorized. Authentication required to create quotations." }, { status: 401 });
+  }
+
+  const callerEmail = session?.user?.email?.trim().toLowerCase() || "";
+  const numId = Number(userId) || 0;
+  const userRows = await sql`
+    SELECT tenant_id FROM users
+    WHERE ((id = ${numId} AND ${numId} > 0) OR (email IS NOT NULL AND LOWER(email) = ${callerEmail}))
+      AND deleted_at IS NULL AND (is_banned IS NULL OR is_banned = false)
+    LIMIT 1
+  `;
+  const targetTenantId = userRows[0]?.tenant_id || (session?.user as any)?.tenantId;
   if (!targetTenantId) {
-    const defaultTenant = await sql`SELECT id FROM tenants ORDER BY id ASC LIMIT 1`;
-    targetTenantId = defaultTenant[0]?.id || 1;
+    return NextResponse.json({ error: "Forbidden: No active workspace assigned." }, { status: 403 });
   }
 
   // Get or Create Client
@@ -255,20 +266,32 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const userWithRole = user as { role?: string; email?: string };
-    const isPrivilegedAdmin = userWithRole.role === "admin";
-    const isOwner = user.email && user.email.toLowerCase() === userEmail.toLowerCase();
+    const callerEmail = user.email?.trim().toLowerCase() || "";
+    const callerRows = await sql`
+      SELECT tenant_id, role FROM users
+      WHERE (id = ${Number(userId) || 0} OR (email IS NOT NULL AND LOWER(email) = ${callerEmail}))
+        AND deleted_at IS NULL AND (is_banned IS NULL OR is_banned = false)
+      LIMIT 1
+    `;
+    const callerTenantId = callerRows[0]?.tenant_id || (user as any).tenantId;
+    if (!callerTenantId) {
+      return NextResponse.json({ error: "Forbidden. No active workspace." }, { status: 403 });
+    }
 
-    if (!isPrivilegedAdmin && !isOwner) {
+    const callerRole = String(callerRows[0]?.role || "").toLowerCase();
+    const isWorkspaceManager = callerRole === "owner" || callerRole === "admin" || callerRole === "super admin";
+    const isSelf = callerEmail === userEmail.toLowerCase();
+
+    if (!isWorkspaceManager && !isSelf) {
       return NextResponse.json(
         { error: "Forbidden. You do not have permission to access these quotations." },
         { status: 403 }
       );
     }
 
-    // Step 1: Find client ID by email
+    // Step 1: Find client ID strictly scoped to caller's tenant
     const clients = await sql`
-      SELECT id FROM clients WHERE LOWER(email) = LOWER(${userEmail}) LIMIT 1
+      SELECT id FROM clients WHERE LOWER(email) = LOWER(${userEmail}) AND tenant_id = ${callerTenantId} LIMIT 1
     `;
 
     if (clients.length === 0) {
@@ -277,7 +300,7 @@ export async function GET(req: NextRequest) {
 
     const clientId = clients[0].id;
 
-    // Step 2: Query quotations for this client
+    // Step 2: Query quotations for this client strictly scoped to tenant
     const quotations = await sql`
       SELECT 
         id,
@@ -292,7 +315,7 @@ export async function GET(req: NextRequest) {
         advance,
         total_due as "totalDue"
       FROM quotations
-      WHERE client_id = ${clientId}
+      WHERE client_id = ${clientId} AND tenant_id = ${callerTenantId}
       ORDER BY date DESC, id DESC
     `;
 

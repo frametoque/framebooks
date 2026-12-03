@@ -90,11 +90,21 @@ export async function completeOnboarding(formData: FormData) {
     let logoUrl = null;
     const logoFile = formData.get("logo") as File;
     if (logoFile && logoFile.size > 0) {
-      const cleanName = `${Date.now()}-${logoFile.name.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
+      if (logoFile.size > 2 * 1024 * 1024) {
+        return { success: false, error: "Logo file size must be under 2MB." };
+      }
+      const { detectSafeFileMagic } = await import("@/lib/security/upload");
+      const buffer = Buffer.from(await logoFile.arrayBuffer());
+      const detected = detectSafeFileMagic(buffer, { allowPdf: false });
+      if (!detected) {
+        return { success: false, error: "Invalid logo format. Only authentic JPG, PNG, GIF, or WebP images are allowed." };
+      }
+      const cleanName = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${detected.ext}`;
       const result = await uploadToR2({
-        file: logoFile,
+        file: buffer,
         fileName: cleanName,
         folder: "logos",
+        contentType: detected.mime,
       });
       logoUrl = result.url;
     }
@@ -327,7 +337,29 @@ export async function initiateOnboardingCheckoutAction(params: {
       LIMIT 1
     `;
 
-    let tenantId = params.tenantId ? Number(params.tenantId) : userRows[0]?.tenant_id;
+    let tenantId = userRows[0]?.tenant_id || null;
+    if (params.tenantId) {
+      const requestedId = Number(params.tenantId);
+      const access = await sql`
+        SELECT t.id FROM tenants t
+        WHERE t.id = ${requestedId}
+          AND (
+            LOWER(t.owner_email) = ${email}
+            OR EXISTS (
+              SELECT 1 FROM users u
+              WHERE u.tenant_id = t.id
+                AND ((u.id = ${numId} AND ${numId} > 0) OR LOWER(u.email) = ${email})
+                AND u.deleted_at IS NULL
+                AND (u.is_banned IS NULL OR u.is_banned = false)
+            )
+          )
+        LIMIT 1
+      `;
+      if (access.length === 0) {
+        return { success: false, error: "Forbidden: You do not have permission for this workspace." };
+      }
+      tenantId = requestedId;
+    }
     if (!tenantId) {
       const owned = await sql`SELECT id FROM tenants WHERE LOWER(owner_email) = ${email} ORDER BY id DESC LIMIT 1`;
       if (owned.length > 0) tenantId = owned[0].id;
@@ -407,21 +439,66 @@ export async function completeOnboardingSandboxAction(params: {
   includePos?: boolean;
 }) {
   try {
-    const { userId } = await auth();
+    const { isLiveEnvironment } = await import("@/lib/payment-gateway/config");
+    if (isLiveEnvironment() || process.env.NODE_ENV === "production") {
+      return { success: false, error: "Sandbox checkout is disabled in production." };
+    }
+
+    const { userId, session } = await auth();
+    if (!userId && !session?.user?.email) {
+      return { success: false, error: "Unauthorized" };
+    }
+
+    const email = session?.user?.email?.trim().toLowerCase() || "";
+    const numId = Number(userId) || 0;
+    const access = await sql`
+      SELECT t.id FROM tenants t
+      WHERE t.id = ${params.tenantId}
+        AND (
+          LOWER(t.owner_email) = ${email}
+          OR EXISTS (
+            SELECT 1 FROM users u
+            WHERE u.tenant_id = t.id
+              AND ((u.id = ${numId} AND ${numId} > 0) OR LOWER(u.email) = ${email})
+              AND u.deleted_at IS NULL
+              AND (u.is_banned IS NULL OR u.is_banned = false)
+          )
+        )
+      LIMIT 1
+    `;
+    if (access.length === 0) {
+      return { success: false, error: "Forbidden: You do not have permission for this workspace." };
+    }
+
+    const planRows = await sql`
+      SELECT price_monthly, price_yearly FROM plans
+      WHERE LOWER(name) = LOWER(${params.planName}) OR LOWER(key) = LOWER(${params.planName})
+      LIMIT 1
+    `;
+    if (planRows.length === 0) {
+      return { success: false, error: "Invalid plan selected." };
+    }
+    const basePlanAmount =
+      params.billingCycle === "yearly"
+        ? Number(planRows[0].price_yearly)
+        : Number(planRows[0].price_monthly);
+    const posAddonAmount = params.includePos ? (params.billingCycle === "yearly" ? 30000 : 3000) : 0;
+    const serverAmount = addPackageGatewayFee(basePlanAmount + posAddonAmount, params.billingCycle);
+
     const sandboxSession = `SB-${params.tenantId}-${Date.now().toString().slice(-6)}`;
     const res = await completeSandboxCheckout({
       tenantId: params.tenantId,
       userId: userId ? Number(userId) : null,
       planName: params.planName,
       billingInterval: params.billingCycle,
-      amount: params.amount,
+      amount: serverAmount,
       sessionId: sandboxSession,
     });
 
     if (res.success && params.includePos) {
       await sql`
         INSERT INTO tenant_addons (tenant_id, addon_key, status, price, billing_interval, purchased_at)
-        VALUES (${params.tenantId}, 'pos', 'active', ${params.billingCycle === 'yearly' ? 30000 : 3000}, ${params.billingCycle}, NOW())
+        VALUES (${params.tenantId}, 'pos', 'active', ${posAddonAmount}, ${params.billingCycle}, NOW())
         ON CONFLICT (tenant_id, addon_key) DO UPDATE SET status = 'active', updated_at = NOW()
       `.catch(() => {});
     }
@@ -429,7 +506,7 @@ export async function completeOnboardingSandboxAction(params: {
     return res;
   } catch (err: any) {
     console.error("Error completing sandbox onboarding payment:", err);
-    return { success: false, error: err.message };
+    return { success: false, error: "Failed to complete sandbox payment." };
   }
 }
 

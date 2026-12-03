@@ -4,19 +4,16 @@ export const dynamic = 'force-dynamic';
 import sql from '@/lib/db';
 import { cookies } from 'next/headers';
 import { auth } from '@/lib/auth';
+import { createSignedDeviceId, extractVerifiedDeviceId, resolveTrustedWebAuthnOrigin } from '@/lib/security/webauthn';
 
 export async function POST(req: Request) {
-  const rpID = new URL(req.url).hostname;
-  const origin = new URL(req.url).origin;
+  const { rpID, origin } = resolveTrustedWebAuthnOrigin(req);
   const body = await req.json();
   const cookieStore = await cookies();
   const expectedChallenge = cookieStore.get('currentChallenge')?.value;
   
-  let userId = cookieStore.get('current2FAUser')?.value;
-  if (!userId) {
-    const session = await auth();
-    userId = session.userId;
-  }
+  const session = await auth();
+  const userId = session.userId;
 
   if (!expectedChallenge || !userId) {
     return NextResponse.json({ error: "No active 2FA challenge" }, { status: 400 });
@@ -49,21 +46,19 @@ export async function POST(req: Request) {
     const { verified, authenticationInfo } = verification;
 
     if (verified) {
-      // Update the counter
-      await sql`UPDATE passkeys SET counter = ${authenticationInfo.newCounter} WHERE id = ${body.id}`;
+      // Update the counter scoped to user
+      await sql`UPDATE passkeys SET counter = ${authenticationInfo.newCounter} WHERE id = ${body.id} AND user_id = ${userId}`;
       
       cookieStore.delete('currentChallenge');
       cookieStore.delete('current2FAUser');
 
-      let deviceId = cookieStore.get('device_id')?.value;
-      if (!deviceId) {
-        deviceId = crypto.randomUUID();
-      }
+      const deviceId = extractVerifiedDeviceId(cookieStore.get('device_id')?.value) || createSignedDeviceId();
       
       const response = NextResponse.json({ verified: true });
       response.cookies.set('device_id', deviceId, {
         path: '/',
         httpOnly: true,
+        sameSite: 'lax',
         secure: process.env.NODE_ENV === 'production',
         maxAge: 60 * 60 * 24 * 365 * 10 // 10 years
       });
@@ -73,6 +68,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ verified: false }, { status: 400 });
   } catch (error: any) {
     console.error("2FA Verification failed:", error);
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return NextResponse.json({ error: "Verification failed" }, { status: 400 });
   }
 }

@@ -262,13 +262,18 @@ export async function POST(req: NextRequest) {
             providerReference: paymentReference,
           });
 
-          await sql`
-            INSERT INTO payments (
-              tenant_id, user_id, amount, currency, method, provider, provider_reference, status, notes, paid_at, created_at
-            ) VALUES (
-              ${tenantId}, ${userId || null}, ${amount}, ${currency}, 'card', 'payments_lk', ${paymentReference}, 'paid', 'Workspace wallet recharge', NOW(), NOW()
-            )
+          const existingWalletPay = await sql`
+            SELECT id FROM payments WHERE provider = 'payments_lk' AND provider_reference = ${paymentReference} LIMIT 1
           `;
+          if (existingWalletPay.length === 0) {
+            await sql`
+              INSERT INTO payments (
+                tenant_id, user_id, amount, currency, method, provider, provider_reference, status, notes, paid_at, created_at
+              ) VALUES (
+                ${tenantId}, ${userId || null}, ${amount}, ${currency}, 'card', 'payments_lk', ${paymentReference}, 'paid', 'Workspace wallet recharge', NOW(), NOW()
+              )
+            `;
+          }
 
           if (savedCardId) {
             await sql`
@@ -311,7 +316,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ received: true });
     } catch (err: any) {
       console.error("[Payments.lk Webhook Error]", err);
-      return NextResponse.json({ error: err.message }, { status: 500 });
+      return NextResponse.json({ error: "Webhook processing failed" }, { status: 500 });
     }
   }
 

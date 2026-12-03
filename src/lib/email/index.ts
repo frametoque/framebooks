@@ -104,18 +104,24 @@ export async function sendEmail({
   }
 
   try {
-    const { from, envelope } = getFromAndEnvelope(to);
+    const cleanTo = String(to || "").replace(/[\r\n,;]/g, "").trim();
+    const cleanSubject = String(subject || "").replace(/[\r\n]/g, " ").trim();
+    const cleanReplyTo = String(
+      replyTo || process.env.SMTP_REPLY_TO || "framebooks@frametoque.com"
+    )
+      .replace(/[\r\n,;]/g, "")
+      .trim();
+    const { from, envelope } = getFromAndEnvelope(cleanTo);
     await mailer.sendMail({
       from,
       envelope,
-      to,
-      subject,
+      to: cleanTo,
+      subject: cleanSubject,
       text,
       html,
-      replyTo:
-        replyTo ||
-        process.env.SMTP_REPLY_TO ||
-        "framebooks@frametoque.com",
+      replyTo: cleanReplyTo,
+      disableFileAccess: true,
+      disableUrlAccess: true,
       headers: {
         "X-Entity-Ref-ID": `${category}-${Date.now()}`,
       },

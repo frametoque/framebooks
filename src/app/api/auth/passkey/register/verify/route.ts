@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import sql from '@/lib/db';
 import { cookies } from 'next/headers';
+import { createSignedDeviceId, extractVerifiedDeviceId, resolveTrustedWebAuthnOrigin } from '@/lib/security/webauthn';
 
 function getDeviceName(ua: string | null, customName?: string): string {
   if (customName && customName.trim()) return customName.trim();
@@ -25,8 +26,7 @@ function getDeviceName(ua: string | null, customName?: string): string {
 }
 
 export async function POST(req: Request) {
-  const rpID = new URL(req.url).hostname;
-  const origin = new URL(req.url).origin;
+  const { rpID, origin } = resolveTrustedWebAuthnOrigin(req);
   const { userId } = await auth();
   
   if (!userId) {
@@ -57,10 +57,7 @@ export async function POST(req: Request) {
       
       const publicKeyHex = Buffer.from(publicKey).toString('hex');
       
-      let deviceId = cookieStore.get('device_id')?.value;
-      if (!deviceId) {
-        deviceId = crypto.randomUUID();
-      }
+      const deviceId = extractVerifiedDeviceId(cookieStore.get('device_id')?.value) || createSignedDeviceId();
 
       const userAgent = req.headers.get('user-agent');
       const deviceName = getDeviceName(userAgent, body.deviceName);
@@ -87,6 +84,7 @@ export async function POST(req: Request) {
          response.cookies.set('device_id', deviceId, {
            path: '/',
            httpOnly: true,
+           sameSite: 'lax',
            secure: process.env.NODE_ENV === 'production',
            maxAge: 60 * 60 * 24 * 365 * 10 // 10 years
          });

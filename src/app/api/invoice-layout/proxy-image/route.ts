@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 
 import { auth } from "@/lib/auth";
-import { validateSafeUrl } from "@/lib/security/ssrf";
+import { safeFetchExternalImage } from "@/lib/security/ssrf";
+import { checkRateLimit } from "@/lib/security/rate-limit";
 
 export async function GET(req: NextRequest) {
   const { userId } = await auth();
@@ -11,55 +12,39 @@ export async function GET(req: NextRequest) {
     return new NextResponse("Unauthorized", { status: 401 });
   }
 
+  const rateCheck = checkRateLimit(req, { prefix: "layout-image-proxy", limit: 30, windowMs: 60 * 1000 });
+  if (!rateCheck.allowed) {
+    return new NextResponse("Rate limit exceeded for image proxy", {
+      status: 429,
+      headers: { "Retry-After": String(rateCheck.retryAfterSeconds) },
+    });
+  }
+
   const url = req.nextUrl.searchParams.get("url");
   if (!url) {
     return new NextResponse("Missing url query parameter", { status: 400 });
   }
 
-  const ssrfCheck = await validateSafeUrl(url);
-  if (!ssrfCheck.safe) {
-    return new NextResponse(ssrfCheck.error || "Prohibited destination URL", { status: 400 });
-  }
-
   try {
-    const res = await fetch(url, {
-      cache: "no-store",
-      headers: {
-        "User-Agent": "Framebooks-Proxy/1.0",
-      },
-      signal: AbortSignal.timeout(10000), // 10s timeout
+    const res = await safeFetchExternalImage(url, {
+      maxBytes: 5 * 1024 * 1024,
+      userAgent: "Framebooks-Proxy/1.0",
     });
 
-    if (!res.ok) {
-      return new NextResponse(`Upstream failed with status ${res.status}`, {
-        status: res.status,
-      });
+    if (!("buffer" in res)) {
+      return new NextResponse(res.error, { status: res.status });
     }
 
-    const contentType = (res.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
-    const allowedTypes = ["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"];
-    if (!allowedTypes.includes(contentType)) {
-      return new NextResponse("Only standard raster images (PNG, JPEG, WebP, GIF) are allowed", { status: 400 });
-    }
-
-    const buffer = await res.arrayBuffer();
-    // 5MB limit
-    if (buffer.byteLength > 5 * 1024 * 1024) {
-      return new NextResponse("Image exceeds maximum size of 5MB", { status: 400 });
-    }
-
-    return new NextResponse(Buffer.from(buffer), {
+    return new NextResponse(new Uint8Array(res.buffer), {
       status: 200,
       headers: {
-        "Content-Type": contentType,
+        "Content-Type": res.contentType,
         "Cache-Control": "private, max-age=86400, stale-while-revalidate=604800",
         "X-Content-Type-Options": "nosniff",
       },
     });
   } catch (err: any) {
     console.error("Image proxy error:", err);
-    return new NextResponse("Failed to proxy image", {
-      status: 500,
-    });
+    return new NextResponse("Failed to proxy image", { status: 500 });
   }
 }

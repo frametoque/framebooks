@@ -45,7 +45,7 @@ export async function GET() {
   } catch (error) {
     console.error("Error checking role:", error);
     return NextResponse.json(
-      { role: null, isAdmin: false, error: String(error) },
+      { role: null, isAdmin: false, error: "Failed to check user role." },
       { status: 500 }
     );
   }

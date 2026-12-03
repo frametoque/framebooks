@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import crypto from "crypto";
 import { isPrivateOrReservedIP, validateSafeUrl } from "./ssrf.ts";
 import { checkRateLimit } from "./rate-limit.ts";
+import { detectSafeFileMagic, decodeAndValidateBase64Upload } from "./upload.ts";
+import { signCustomerDisplayToken, verifyCustomerDisplayToken } from "./crypto.ts";
+import { createSignedDeviceId, extractVerifiedDeviceId } from "./webauthn.ts";
 
 describe("Security Hardening: SSRF and URL Protection", () => {
   it("rejects loopback and private IP addresses", () => {
@@ -110,5 +113,46 @@ describe("Security Hardening: Admin JWT Verification & Rate Limiting", () => {
     // ip2 should still be allowed (independent identifier)
     const ip2Res = checkRateLimit("test-hardening", ip2, { max: 5, windowMs: 60000 });
     assert.equal(ip2Res.allowed, true);
+  });
+});
+
+describe("Security Hardening: Magic-Byte Uploads, IPv6 SSRF & Token Expiry", () => {
+  it("blocks hex IPv4-mapped IPv6 and bracketed localhost URLs", async () => {
+    assert.equal(isPrivateOrReservedIP("::ffff:7f00:1"), true);
+    assert.equal(isPrivateOrReservedIP("ff02::1"), true);
+    const ipv6BracketRes = await validateSafeUrl("http://[::ffff:127.0.0.1]/");
+    assert.equal(ipv6BracketRes.safe, false);
+  });
+
+  it("validates image/PDF magic bytes and rejects SVG/HTML disguised uploads", () => {
+    const pngBuf = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    assert.equal(detectSafeFileMagic(pngBuf)?.ext, "png");
+
+    const svgBuf = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+    assert.equal(detectSafeFileMagic(svgBuf), null);
+
+    assert.throws(() => {
+      decodeAndValidateBase64Upload(
+        `data:image/svg+xml;base64,${svgBuf.toString("base64")}`,
+        { allowPdf: true }
+      );
+    }, /prohibited/);
+
+    assert.throws(() => {
+      decodeAndValidateBase64Upload("javascript:alert(1)");
+    }, /base64 data URL/);
+  });
+
+  it("enforces customer display token expiry and signed device IDs", () => {
+    const valid = signCustomerDisplayToken(5, 2, 60);
+    const decoded = verifyCustomerDisplayToken(valid);
+    assert.deepEqual(decoded, { tenantId: 5, counterId: 2 });
+
+    const expired = signCustomerDisplayToken(5, 2, -10);
+    assert.equal(verifyCustomerDisplayToken(expired), null);
+
+    const devId = createSignedDeviceId();
+    assert.equal(extractVerifiedDeviceId(devId), devId);
+    assert.equal(extractVerifiedDeviceId(`${devId.slice(0, -1)}x`), null);
   });
 });

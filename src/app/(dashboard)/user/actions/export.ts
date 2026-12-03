@@ -4,6 +4,7 @@ import sql from "@/lib/db";
 import { auth } from '@/lib/auth';
 import { requirePermission } from "./rbac";
 import { sanitizeCsvValue } from "@/lib/security/csv";
+import { logSystemAction } from "@/lib/logger";
 
 function jsonToCsv(items: any[]) {
   if (!items || items.length === 0) return "";
@@ -36,22 +37,23 @@ export async function exportData(type: "invoices" | "incomes" | "expenses" | "cl
   try {
     switch (type) {
       case "invoices":
-        data = await sql`SELECT invoice_id, user_email, project_name, date, subtotal, tax_rate, discount, total, advance, total_due, payment_status, work_status, currency, category FROM invoices WHERE tenant_id = ${tenantId} ORDER BY date DESC`;
+        data = await sql`SELECT invoice_id, user_email, project_name, date, subtotal, tax_rate, discount, total, advance, total_due, payment_status, work_status, currency, category FROM invoices WHERE tenant_id = ${tenantId} ORDER BY date DESC LIMIT 10000`;
         break;
       case "incomes":
-        data = await sql`SELECT id, date, amount, category, description, payment_method, invoice_id FROM incomes WHERE tenant_id = ${tenantId} ORDER BY date DESC`;
+        data = await sql`SELECT id, date, amount, category, description, payment_method, invoice_id FROM incomes WHERE tenant_id = ${tenantId} ORDER BY date DESC LIMIT 10000`;
         break;
       case "expenses":
-        data = await sql`SELECT id, date, amount, category, description, payment_method FROM expenses WHERE tenant_id = ${tenantId} ORDER BY date DESC`;
+        data = await sql`SELECT id, date, amount, category, description, payment_method FROM expenses WHERE tenant_id = ${tenantId} ORDER BY date DESC LIMIT 10000`;
         break;
       case "clients":
-        data = await sql`SELECT id, full_name, email, phone, company, address FROM clients WHERE tenant_id = ${tenantId} ORDER BY created_at DESC`;
+        data = await sql`SELECT id, full_name, email, phone, company, address FROM clients WHERE tenant_id = ${tenantId} ORDER BY created_at DESC LIMIT 10000`;
         break;
       default:
         return { success: false, error: "Invalid export type" };
     }
 
     const csv = jsonToCsv(data);
+    await logSystemAction(`Exported ${type} CSV (${data.length} rows)`);
     return { success: true, csv };
   } catch (error: any) {
     console.error("Export error:", error);
@@ -103,6 +105,7 @@ export async function exportReport(reportType: "profit_loss" | "cash_flow" | "ba
       });
     }
 
+    await logSystemAction(`Exported ${reportType} report CSV`);
     return { success: true, csv };
   } catch (error: any) {
     console.error("Export report error:", error);

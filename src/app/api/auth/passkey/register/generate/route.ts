@@ -3,11 +3,20 @@ import { NextResponse } from 'next/server';
 import { auth, currentUser } from '@/lib/auth';
 import sql from '@/lib/db';
 import { checkRateLimit } from '@/lib/security/rate-limit';
+import { resolveTrustedWebAuthnOrigin } from '@/lib/security/webauthn';
 
 const rpName = 'Framebooks';
 
 export async function GET(req: Request) {
-  const rpID = new URL(req.url).hostname;
+  const rateLimitResult = checkRateLimit(req, { limit: 10, windowMs: 60 * 1000, prefix: 'passkey-reg' });
+  if (!rateLimitResult.allowed) {
+    return NextResponse.json(
+      { error: "Too many passkey requests. Please wait before trying again." },
+      { status: 429, headers: { 'Retry-After': String(rateLimitResult.retryAfterSeconds) } }
+    );
+  }
+
+  const { rpID } = resolveTrustedWebAuthnOrigin(req);
   const { userId } = await auth();
   const user = await currentUser();
   
@@ -33,14 +42,6 @@ export async function GET(req: Request) {
       userVerification: 'preferred',
     },
   });
-
-  const rateLimitResult = checkRateLimit(req, { limit: 10, windowMs: 60 * 1000, prefix: 'passkey-reg' });
-  if (!rateLimitResult.allowed) {
-    return NextResponse.json(
-      { error: "Too many passkey requests. Please wait before trying again." },
-      { status: 429, headers: { 'Retry-After': String(rateLimitResult.retryAfterSeconds) } }
-    );
-  }
 
   const response = NextResponse.json(options);
   response.cookies.set('currentChallenge', options.challenge, {

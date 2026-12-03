@@ -343,23 +343,38 @@ export async function checkoutPosOrderAction(payload: CheckoutPayload, shiftId?:
       previousQty?: number;
     }> = [];
 
+    const canApplyDiscount = await (await import("@/app/(dashboard)/user/actions/rbac"))
+      .hasGranularPermission(perm.context.role, "pos.discount", tenantId);
+
+    // Validate positive quantities
+    for (const item of payload.items) {
+      if (!Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0) {
+        return { success: false, error: "Item quantity must be greater than zero." };
+      }
+    }
+
     const transactionResult = await sql.begin(async (trx) => {
-      // a. Decrement stock for every line item
+      // a. Decrement stock for every line item & verify prices against DB
       const stockMovements = payload.items.map(item => ({
         inventoryId: item.id,
-        changeQty: -Math.abs(item.quantity),
+        changeQty: -Math.abs(Number(item.quantity)),
         reason: 'sale' as const,
         referenceType: 'pos_order',
         referenceId: orderNumber,
         notes: `POS sale ${orderNumber}`,
       }));
 
+      let verifiedSubtotal = 0;
+      const verifiedItems: typeof payload.items = [];
+
       // Stock decrement with concurrency check
-      for (const mov of stockMovements) {
+      for (let i = 0; i < stockMovements.length; i++) {
+        const mov = stockMovements[i];
+        const reqItem = payload.items[i];
         const itemRows = await trx`
-          SELECT id, item_name, quantity, sku
+          SELECT id, item_name, quantity, sku, selling_price, unit_price
           FROM inventory
-          WHERE id::text = ${String(mov.inventoryId)} AND (tenant_id::text = ${String(tenantId)} OR tenant_id IS NULL)
+          WHERE id::text = ${String(mov.inventoryId)} AND tenant_id::text = ${String(tenantId)}
           FOR UPDATE
         `;
 
@@ -377,12 +392,22 @@ export async function checkoutPosOrderAction(payload: CheckoutPayload, shiftId?:
           );
         }
 
+        const dbPrice = Number(currentItem.selling_price ?? currentItem.unit_price ?? reqItem.price ?? 0);
+        const requestedPrice = Number(reqItem.price);
+        const finalPrice =
+          Number.isFinite(requestedPrice) && requestedPrice >= 0 && (canApplyDiscount || Math.abs(requestedPrice - dbPrice) < 0.01)
+            ? requestedPrice
+            : dbPrice;
+        const qty = Number(reqItem.quantity);
+        verifiedSubtotal += qty * finalPrice;
+        verifiedItems.push({ ...reqItem, price: finalPrice });
+
         await trx`
           UPDATE inventory
           SET quantity = ${newQty},
               status = ${newQty <= 0 ? 'Out of Stock' : 'Available'},
               updated_at = NOW()
-          WHERE id::text = ${String(currentItem.id)} AND (tenant_id::text = ${String(tenantId)} OR tenant_id IS NULL)
+          WHERE id::text = ${String(currentItem.id)} AND tenant_id::text = ${String(tenantId)}
         `;
 
         await trx`
@@ -404,6 +429,11 @@ export async function checkoutPosOrderAction(payload: CheckoutPayload, shiftId?:
         });
       }
 
+      const rawDiscount = Math.max(0, Number(payload.discountAmount || 0));
+      const finalDiscount = canApplyDiscount ? Math.min(rawDiscount, verifiedSubtotal) : 0;
+      const finalTax = Math.max(0, Number(payload.taxAmount || 0));
+      const finalTotal = Math.max(0, Math.round((verifiedSubtotal - finalDiscount + finalTax) * 100) / 100);
+
       // b. Insert Invoice into existing `invoices` table
       const today = new Date().toISOString().split('T')[0];
       await trx`
@@ -414,14 +444,14 @@ export async function checkoutPosOrderAction(payload: CheckoutPayload, shiftId?:
           tax_rate, legal_name, tenant_id
         ) VALUES (
           ${invoiceId}, ${clientId}, ${`POS Sale: ${orderNumber}`}, ${today},
-          ${payload.subtotal}, ${payload.discountAmount}, ${payload.totalAmount}, ${payload.totalAmount}, 0,
+          ${verifiedSubtotal}, ${finalDiscount}, ${finalTotal}, ${finalTotal}, 0,
           'completed', 'fully paid', 'LKR', 'POS', ${accountId || null},
-          ${payload.taxAmount > 0 ? (payload.taxAmount / (payload.subtotal || 1)) * 100 : 0}, ${customerName}, ${tenantId}
+          ${finalTax > 0 ? (finalTax / (verifiedSubtotal || 1)) * 100 : 0}, ${customerName}, ${tenantId}
         )
       `;
 
       // c. Insert Invoice Line Items into `invoice_items`
-      for (const item of payload.items) {
+      for (const item of verifiedItems) {
         const qty = item.quantity;
         const price = item.price;
         const lineTotal = qty * price;
@@ -436,7 +466,7 @@ export async function checkoutPosOrderAction(payload: CheckoutPayload, shiftId?:
         INSERT INTO incomes (
           date, amount, description, category, payment_method, invoice_id, client_id, account_id, tenant_id
         ) VALUES (
-          ${today}, ${payload.totalAmount}, ${`POS Sale #${orderNumber}`}, 'Sales', ${payload.paymentMethod},
+          ${today}, ${finalTotal}, ${`POS Sale #${orderNumber}`}, 'Sales', ${payload.paymentMethod},
           ${invoiceId}, ${clientId}, ${accountId || null}, ${tenantId}
         )
       `;
@@ -450,9 +480,9 @@ export async function checkoutPosOrderAction(payload: CheckoutPayload, shiftId?:
           status, items_json, created_at, updated_at
         ) VALUES (
           ${tenantId}, ${orderNumber}, ${invoiceId}, ${shiftId || null}, ${counterId}, ${counterName}, ${userId}, ${userName},
-          ${customerName}, ${customerPhone}, ${payload.subtotal}, ${payload.discountAmount}, ${payload.taxAmount},
-          ${payload.totalAmount}, ${payload.paymentMethod}, ${payload.amountTendered}, ${payload.changeReturned},
-          'completed', ${sql.json(payload.items as any)}, NOW(), NOW()
+          ${customerName}, ${customerPhone}, ${verifiedSubtotal}, ${finalDiscount}, ${finalTax},
+          ${finalTotal}, ${payload.paymentMethod}, ${payload.amountTendered}, ${Math.max(0, Number(payload.amountTendered || 0) - finalTotal)},
+          'completed', ${sql.json(verifiedItems as any)}, NOW(), NOW()
         )
         RETURNING *
       `;

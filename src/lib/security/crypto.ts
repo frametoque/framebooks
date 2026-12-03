@@ -183,16 +183,30 @@ export function maskSensitive(value: string | null | undefined, type: "account" 
   }
 }
 
+function getDisplayTokenSecret(): string {
+  const secret = process.env.NEXTAUTH_SECRET?.trim() || process.env.APP_MASTER_KEY?.trim();
+  if (process.env.NODE_ENV === "production" && !secret) {
+    throw new Error("Critical Security Misconfiguration: NEXTAUTH_SECRET or APP_MASTER_KEY must be set in production.");
+  }
+  return secret || "fb_customer_display_dev_only_secret";
+}
+
 /**
  * Generates a tamper-proof cryptographically signed customer display token.
- * Valid for standalone customer-facing monitors/tablets.
+ * Valid for standalone customer-facing monitors/tablets (30-day default TTL).
  */
-export function signCustomerDisplayToken(tenantId: number, counterId: number = 1): string {
-  const secret = process.env.NEXTAUTH_SECRET || process.env.APP_MASTER_KEY || "fb_customer_display_secret_fallback_key";
+export function signCustomerDisplayToken(
+  tenantId: number,
+  counterId: number = 1,
+  ttlSeconds: number = 30 * 24 * 60 * 60
+): string {
+  const secret = getDisplayTokenSecret();
+  const iat = Math.floor(Date.now() / 1000);
   const payload = JSON.stringify({
     tenantId: Number(tenantId),
     counterId: Number(counterId || 1),
-    iat: Math.floor(Date.now() / 1000),
+    iat,
+    exp: iat + ttlSeconds,
   });
   const b64Payload = Buffer.from(payload, "utf8").toString("base64url");
   const sig = crypto.createHmac("sha256", secret).update(b64Payload).digest("base64url");
@@ -201,7 +215,7 @@ export function signCustomerDisplayToken(tenantId: number, counterId: number = 1
 
 /**
  * Verifies and decodes a customer display token.
- * Returns { tenantId, counterId } if valid, or null if invalid or tampered.
+ * Returns { tenantId, counterId } if valid and unexpired, or null if invalid or tampered.
  */
 export function verifyCustomerDisplayToken(token: string): { tenantId: number; counterId: number } | null {
   try {
@@ -209,7 +223,7 @@ export function verifyCustomerDisplayToken(token: string): { tenantId: number; c
     const parts = token.trim().split(".");
     if (parts.length !== 2) return null;
     const [b64Payload, sig] = parts;
-    const secret = process.env.NEXTAUTH_SECRET || process.env.APP_MASTER_KEY || "fb_customer_display_secret_fallback_key";
+    const secret = getDisplayTokenSecret();
     const expectedSig = crypto.createHmac("sha256", secret).update(b64Payload).digest("base64url");
     if (sig.length !== expectedSig.length) return null;
     if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))) {
@@ -217,6 +231,9 @@ export function verifyCustomerDisplayToken(token: string): { tenantId: number; c
     }
     const decoded = JSON.parse(Buffer.from(b64Payload, "base64url").toString("utf8"));
     if (!decoded.tenantId || isNaN(Number(decoded.tenantId))) return null;
+    if (decoded.exp && Math.floor(Date.now() / 1000) > Number(decoded.exp)) {
+      return null;
+    }
     return {
       tenantId: Number(decoded.tenantId),
       counterId: Number(decoded.counterId || 1),

@@ -21,16 +21,34 @@ export async function GET(req: Request) {
 
     const { tenantId, sql } = context;
 
-    // Fetch data for export
-    const invoices = await sql`SELECT invoice_number, customer_name, amount, status, due_date FROM invoices WHERE tenant_id = ${tenantId}`;
-    const expenses = await sql`SELECT category, amount, date, description FROM expenses WHERE tenant_id = ${tenantId}`;
-    const incomes = await sql`SELECT source, amount, date, description FROM incomes WHERE tenant_id = ${tenantId}`;
+    // Fetch data for export with row cap to protect against memory DoS
+    const invoices = await sql`
+      SELECT invoice_id, user_email, project_name, total, payment_status, date
+      FROM invoices
+      WHERE tenant_id = ${tenantId}
+      ORDER BY date DESC
+      LIMIT 10000
+    `;
+    const expenses = await sql`
+      SELECT category, amount, date, description
+      FROM expenses
+      WHERE tenant_id = ${tenantId}
+      ORDER BY date DESC
+      LIMIT 10000
+    `;
+    const incomes = await sql`
+      SELECT category, amount, date, description
+      FROM incomes
+      WHERE tenant_id = ${tenantId}
+      ORDER BY date DESC
+      LIMIT 10000
+    `;
 
     // Create a CSV string with formula injection protection
     let csv = "--- INVOICES ---\n";
-    csv += "Invoice Number,Customer Name,Amount,Status,Due Date\n";
+    csv += "Invoice ID,Client Email,Project,Total,Payment Status,Date\n";
     invoices.forEach(inv => {
-      csv += `${sanitizeCsvValue(inv.invoice_number)},${sanitizeCsvValue(inv.customer_name)},${sanitizeCsvValue(inv.amount)},${sanitizeCsvValue(inv.status)},${sanitizeCsvValue(inv.due_date)}\n`;
+      csv += `${sanitizeCsvValue(inv.invoice_id)},${sanitizeCsvValue(inv.user_email)},${sanitizeCsvValue(inv.project_name)},${sanitizeCsvValue(inv.total)},${sanitizeCsvValue(inv.payment_status)},${sanitizeCsvValue(inv.date)}\n`;
     });
 
     csv += "\n--- EXPENSES ---\n";
@@ -40,10 +58,13 @@ export async function GET(req: Request) {
     });
 
     csv += "\n--- INCOMES ---\n";
-    csv += "Source,Amount,Date,Description\n";
+    csv += "Category,Amount,Date,Description\n";
     incomes.forEach(inc => {
-      csv += `${sanitizeCsvValue(inc.source)},${sanitizeCsvValue(inc.amount)},${sanitizeCsvValue(inc.date)},${sanitizeCsvValue(inc.description)}\n`;
+      csv += `${sanitizeCsvValue(inc.category)},${sanitizeCsvValue(inc.amount)},${sanitizeCsvValue(inc.date)},${sanitizeCsvValue(inc.description)}\n`;
     });
+
+    const { logSystemAction } = await import("@/lib/logger");
+    await logSystemAction(`Exported workspace CSV bundle (${invoices.length} invoices, ${expenses.length} expenses, ${incomes.length} incomes)`);
 
     return new NextResponse(csv, {
       status: 200,

@@ -11,11 +11,17 @@ if (typeof window === "undefined") {
   validateServerEnv();
 }
 
+const dbSsl = process.env.DATABASE_CA_CERT
+  ? { rejectUnauthorized: true, ca: process.env.DATABASE_CA_CERT.replace(/\\n/g, "\n") }
+  : process.env.DATABASE_SSL_STRICT === "true"
+  ? { rejectUnauthorized: true }
+  : "require";
+
 const sql =
   globalThis._sql ||
   postgres(process.env.DATABASE_URL!, {
     prepare: false,
-    ssl: "require",
+    ssl: dbSsl,
     max: process.env.NODE_ENV === "production" ? 5 : 20,
     connect_timeout: 15,
     idle_timeout: 20,

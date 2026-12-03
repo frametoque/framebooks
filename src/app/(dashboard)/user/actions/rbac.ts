@@ -56,15 +56,16 @@ export async function getUserContext() {
   const safeId = (numId > 0 && numId < 2147483647) ? numId : 0;
 
   const userRows = await sql`
-    SELECT id, tenant_id, role 
+    SELECT id, tenant_id, role, is_banned, deleted_at 
     FROM users 
-    WHERE (id = ${safeId} AND ${safeId} > 0)
-       OR (email IS NOT NULL AND LOWER(email) = ${email || ''})
+    WHERE ((id = ${safeId} AND ${safeId} > 0)
+       OR (email IS NOT NULL AND LOWER(email) = ${email || ''}))
+      AND deleted_at IS NULL
     LIMIT 1
   `;
   
-  if (userRows.length === 0) {
-    return { userId, role: null, tenantId: null };
+  if (userRows.length === 0 || userRows[0].is_banned) {
+    return { userId: null, role: null, tenantId: null };
   }
 
   return {

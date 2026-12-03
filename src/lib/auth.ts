@@ -2,9 +2,7 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { NextAuthOptions, getServerSession } from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
-import CredentialsProvider from "next-auth/providers/credentials";
 import sql from "@/lib/db";
-import { verifyPassword, hashPassword } from "@/app/(dashboard)/admin/_lib/passwords";
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -12,83 +10,10 @@ export const authOptions: NextAuthOptions = {
       clientId: process.env.GOOGLE_CLIENT_ID || "",
       clientSecret: process.env.GOOGLE_CLIENT_SECRET || "",
     }),
-    CredentialsProvider({
-      id: "admin-credentials",
-      name: "Admin Credentials",
-      credentials: {
-        email: { label: "Email", type: "email" },
-        password: { label: "Password", type: "password" },
-      },
-      async authorize(credentials) {
-        if (!credentials?.email || !credentials?.password) {
-          throw new Error("Email and password are required.");
-        }
-
-        const cleanEmail = credentials.email.trim().toLowerCase();
-        const rows = await sql`
-          SELECT id, email, password_hash, full_name, avatar_url, system_role, is_banned, deleted_at
-          FROM platform_admins
-          WHERE LOWER(email) = ${cleanEmail}
-          LIMIT 1
-        `;
-
-        if (rows.length === 0) {
-          throw new Error("Invalid admin email or password.");
-        }
-
-        const user = rows[0];
-
-        // Ensure this user has platform administrative role
-        const systemRole = user.system_role || 'user';
-        if (!['super_admin', 'admin', 'support'].includes(systemRole)) {
-          throw new Error("Access denied: Not an administrative account.");
-        }
-
-        if (user.is_banned || user.deleted_at) {
-          throw new Error("Account has been deactivated or suspended.");
-        }
-
-        if (!user.password_hash) {
-          throw new Error("No password configured for this staff account. Please contact a super admin.");
-        }
-
-        const isValid = verifyPassword(credentials.password, user.password_hash);
-        if (!isValid) {
-          throw new Error("Invalid admin email or password.");
-        }
-
-        // Auto-upgrade legacy plaintext passwords to scrypt
-        if (!user.password_hash.includes(':')) {
-          const upgraded = hashPassword(credentials.password);
-          await sql`UPDATE platform_admins SET password_hash = ${upgraded} WHERE id = ${user.id}`;
-        }
-
-        // Record last login timestamp
-        await sql`UPDATE platform_admins SET last_login_at = NOW() WHERE id = ${user.id}`;
-
-        return {
-          id: String(user.id),
-          email: user.email,
-          name: user.full_name || 'Admin',
-          image: user.avatar_url || null,
-          dbId: user.id,
-          systemRole: user.system_role || 'admin',
-          isBanned: !!user.is_banned,
-          isAdminAccount: true,
-          tenantId: null,
-          role: null,
-        } as any;
-      },
-    }),
   ],
   callbacks: {
     async signIn({ user, account, profile }) {
       if (!user.email) return false;
-
-      // Allow admin-credentials logins directly
-      if (account?.provider === 'admin-credentials') {
-        return true;
-      }
 
       // Skip SaaS users table upsert when Google OAuth is being used solely as Admin 2FA
       if (account?.provider === 'google') {
@@ -103,8 +28,12 @@ export const authOptions: NextAuthOptions = {
       const email = user.email.trim().toLowerCase();
       const avatarUrl = user.image || (profile as any)?.picture || null;
       // Check if user exists by email (case-insensitive)
-      const existing = await sql`SELECT id FROM users WHERE LOWER(email) = ${email} LIMIT 1`;
-      
+      const existing = await sql`SELECT id, is_banned, deleted_at FROM users WHERE LOWER(email) = ${email} LIMIT 1`;
+
+      if (existing.length > 0 && (existing[0].is_banned || existing[0].deleted_at)) {
+        return false;
+      }
+
       if (existing.length === 0) {
         await sql`
           INSERT INTO users (email, full_name, avatar_url, role, last_login_at, created_at)
@@ -164,18 +93,26 @@ export const authOptions: NextAuthOptions = {
         // Always sync tenant_id and role from users so workspace switching reflects immediately
         try {
           const dbUser = await sql`
-            SELECT id, tenant_id, role, system_role, is_banned, full_name, avatar_url 
+            SELECT id, tenant_id, role, system_role, is_banned, deleted_at, full_name, avatar_url 
             FROM users 
             WHERE LOWER(email) = ${email} 
             LIMIT 1
           `;
           if (dbUser.length > 0) {
+            if (dbUser[0].is_banned || dbUser[0].deleted_at) {
+              session.user.id = "";
+              (session.user as any).dbId = null;
+              (session.user as any).tenantId = null;
+              (session.user as any).role = null;
+              (session.user as any).isBanned = true;
+              return session;
+            }
             session.user.id = String(dbUser[0].id);
             (session.user as any).dbId = dbUser[0].id;
             (session.user as any).tenantId = dbUser[0].tenant_id;
             (session.user as any).role = dbUser[0].role;
             (session.user as any).systemRole = dbUser[0].system_role || 'user';
-            (session.user as any).isBanned = !!dbUser[0].is_banned;
+            (session.user as any).isBanned = false;
             if (dbUser[0].full_name && !session.user.name) {
               session.user.name = dbUser[0].full_name;
             }
@@ -190,6 +127,9 @@ export const authOptions: NextAuthOptions = {
       return session;
     },
     async jwt({ token, user, account, profile }) {
+      if (account?.provider) {
+        token.authProvider = account.provider;
+      }
       if (user) {
         const idVal = String((user as any).dbId || user.id);
         token.sub = idVal;

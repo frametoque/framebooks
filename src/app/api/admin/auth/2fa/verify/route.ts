@@ -36,9 +36,11 @@ export async function GET(req: NextRequest) {
     secret: process.env.NEXTAUTH_SECRET,
   }).catch(() => null);
 
-  const googleEmail = typeof nextAuthToken?.email === "string"
-    ? nextAuthToken.email.trim().toLowerCase()
-    : "";
+  const authProvider = typeof nextAuthToken?.authProvider === "string" ? nextAuthToken.authProvider : "";
+  const googleEmail =
+    authProvider === "google" && typeof nextAuthToken?.email === "string"
+      ? nextAuthToken.email.trim().toLowerCase()
+      : "";
 
   if (!googleEmail) {
     loginBase.searchParams.set("error", "google_required");

@@ -1,9 +1,9 @@
 import React from "react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { CheckCircle2, ArrowRight, Wallet } from "lucide-react";
 import { auth } from "@/lib/auth";
 import sql from "@/lib/db";
-import { activateSubscriptionFromGateway, completeSandboxCheckout } from "@/lib/payment-gateway";
 import { getAccounts } from "@/app/(dashboard)/user/actions/accounts";
 import { WalletExpensePrompt } from "./WalletExpensePrompt";
 
@@ -27,178 +27,78 @@ export default async function BillingSuccessPage({
   const params = await searchParams;
   const { session, userId } = await auth();
 
-  let activatedPlan = params.plan || "Pro";
-  let isActivated = false;
-  let isWalletTopup =
+  if (!userId && !session?.user?.email) {
+    redirect("/login");
+  }
+
+  const email = session?.user?.email?.trim().toLowerCase() || "";
+  const numId = Number(userId) || 0;
+
+  let activatedPlan = "Pro";
+  const isWalletTopup =
     params.type === "wallet_topup" ||
     (Boolean(params.reference) && (params.reference!.includes("WALLET") || params.reference!.includes("WalletRecharge"))) ||
     (Boolean(params.plan) && params.plan!.toLowerCase().includes("wallet"));
 
-  let rechargeAmount = Number(params.amount) || 0;
-  let resolvedTenantId: number | null = params.tenant_id ? Number(params.tenant_id) : null;
-
-  // 1. Payments.lk immediate return handler
-  if (params.reference && params.provider === "payments_lk") {
-    const delimiter = params.reference.includes("_") ? "_" : "-";
-    const parts = params.reference.split(delimiter);
-    const tenantId = Number(parts[1]);
-    if (tenantId) resolvedTenantId = tenantId;
-
-    const planName = parts[2] || "Pro";
-    const billingInterval = (parts[3] === "yearly" ? "yearly" : "monthly") as "monthly" | "yearly";
-
-    if (parts[2] === "WALLET" || parts[2] === "WalletRecharge" || params.type === "wallet_topup") {
-      isWalletTopup = true;
-      if (!rechargeAmount) {
-        if (!isNaN(Number(parts[3]))) {
-          rechargeAmount = Number(parts[3]);
-        } else if (parts.length > 4 && !isNaN(Number(parts[4]))) {
-          rechargeAmount = Number(parts[4]);
-        } else if (Number(params.amount) > 0) {
-          rechargeAmount = Number(params.amount);
-        }
-      }
-
-      if (tenantId && rechargeAmount > 0) {
-        const { creditWallet } = await import("@/lib/payment-gateway/wallet");
-        await creditWallet({
-          tenantId,
-          amount: rechargeAmount,
-          type: "topup",
-          description: `Workspace wallet recharge (LKR ${rechargeAmount.toLocaleString()})`,
-          provider: "payments_lk",
-          providerReference: params.reference,
-        });
-
-        // Record in payments table for admin payments audit and reporting
-        try {
-          const existingPay = await sql`
-            SELECT id FROM payments 
-            WHERE provider_reference = ${params.reference}
-            LIMIT 1
-          `;
-          if (existingPay.length === 0) {
-            await sql`
-              INSERT INTO payments (
-                tenant_id,
-                user_id,
-                amount,
-                currency,
-                method,
-                provider,
-                provider_reference,
-                status,
-                notes,
-                paid_at,
-                created_at
-              ) VALUES (
-                ${tenantId},
-                ${userId ? Number(userId) : null},
-                ${rechargeAmount},
-                'LKR',
-                'card',
-                'payments_lk',
-                ${params.reference},
-                'paid',
-                ${`Workspace wallet recharge (LKR ${rechargeAmount.toLocaleString()})`},
-                NOW(),
-                NOW()
-              )
-            `;
-          }
-        } catch (payErr) {
-          console.error("[BillingSuccessPage] Error inserting payment record:", payErr);
-        }
-
-        isActivated = true;
-      }
-    } else if (tenantId) {
-      await activateSubscriptionFromGateway({
-        tenantId,
-        userId: userId ? Number(userId) : null,
-        planName,
-        billingInterval,
-        amount: billingInterval === "yearly" ? 25000 : 2500,
-        currency: "LKR",
-        provider: "payments_lk",
-        providerReference: params.reference,
-        notes: `Payments.lk return confirmation: ${params.reference}`,
-      });
-      isActivated = true;
-      activatedPlan = planName;
-    }
-
-    // Immediately sync any saved card from Payments.lk upon successful return
-    if (resolvedTenantId) {
-      try {
-        const ownerEmail = session?.user?.email || (await sql`SELECT owner_email FROM tenants WHERE id = ${resolvedTenantId} LIMIT 1`)[0]?.owner_email;
-        if (ownerEmail) {
-          const { syncCustomerSavedCard } = await import("@/lib/payment-gateway/payments-lk");
-          await syncCustomerSavedCard(resolvedTenantId, ownerEmail);
-        }
-      } catch (err) {
-        console.error("[BillingSuccessPage] Error syncing card from Payments.lk:", err);
-      }
-    }
-  }
-  // 2. Handle sandbox completion fallback
-  else if (params.sandbox_session && params.tenant_id) {
-    const tenantId = Number(params.tenant_id);
-    resolvedTenantId = tenantId;
-    const billingInterval = (params.cycle === "yearly" ? "yearly" : "monthly") as "monthly" | "yearly";
-    const amount = Number(params.amount) || 2500;
-
-    if (isWalletTopup) {
-      rechargeAmount = amount;
-      const { creditWallet } = await import("@/lib/payment-gateway/wallet");
-      await creditWallet({
-        tenantId,
-        amount,
-        type: "topup",
-        description: `Workspace wallet recharge (LKR ${amount.toLocaleString()})`,
-        provider: "sandbox",
-        providerReference: params.sandbox_session,
-      });
-      isActivated = true;
-    } else {
-      const res = await completeSandboxCheckout({
-        tenantId,
-        userId: userId ? Number(userId) : null,
-        planName: activatedPlan,
-        billingInterval,
-        amount,
-        sessionId: params.sandbox_session,
-      });
-      isActivated = res.success;
-    }
-  } else if (params.session_id) {
-    isActivated = true;
-  }
-
-  // Resolve current tenant info & wallet balance
+  let rechargeAmount = 0;
+  let resolvedTenantId: number | null = null;
   let tenantName = "Workspace";
   let currentWalletBalance = 0;
 
+  // Strictly read-only: resolve ONLY the authenticated caller's authorized tenant.
+  // Payment/wallet credits are finalized exclusively by verified server-side webhooks or gateway callbacks.
   try {
-    const email = session?.user?.email?.toLowerCase();
-    if (resolvedTenantId) {
-      const rows = await sql`
-        SELECT name, plan, wallet_balance FROM tenants WHERE id = ${resolvedTenantId} LIMIT 1
+    const requestedTenantId = params.tenant_id ? Number(params.tenant_id) : null;
+    if (requestedTenantId && requestedTenantId > 0) {
+      const ownedOrMember = await sql`
+        SELECT t.id, t.name, t.plan, t.wallet_balance
+        FROM tenants t
+        WHERE t.id = ${requestedTenantId}
+          AND (
+            LOWER(t.owner_email) = ${email}
+            OR EXISTS (
+              SELECT 1 FROM users u
+              WHERE u.tenant_id = t.id
+                AND ((u.id = ${numId} AND ${numId} > 0) OR LOWER(u.email) = ${email})
+                AND u.deleted_at IS NULL
+                AND (u.is_banned IS NULL OR u.is_banned = false)
+            )
+          )
+        LIMIT 1
       `;
-      if (rows.length > 0) {
-        tenantName = rows[0].name;
-        if (rows[0].plan) activatedPlan = rows[0].plan;
-        currentWalletBalance = Number(rows[0].wallet_balance || 0);
+      if (ownedOrMember.length > 0) {
+        resolvedTenantId = ownedOrMember[0].id;
+        tenantName = ownedOrMember[0].name;
+        if (ownedOrMember[0].plan) activatedPlan = ownedOrMember[0].plan;
+        currentWalletBalance = Number(ownedOrMember[0].wallet_balance || 0);
       }
-    } else if (email) {
-      const rows = await sql`
-        SELECT id, name, plan, wallet_balance FROM tenants WHERE LOWER(owner_email) = ${email} ORDER BY id DESC LIMIT 1
+    }
+
+    if (!resolvedTenantId) {
+      const userTenant = await sql`
+        SELECT t.id, t.name, t.plan, t.wallet_balance
+        FROM users u
+        JOIN tenants t ON t.id = u.tenant_id
+        WHERE ((u.id = ${numId} AND ${numId} > 0) OR (u.email IS NOT NULL AND LOWER(u.email) = ${email}))
+          AND u.deleted_at IS NULL
+          AND (u.is_banned IS NULL OR u.is_banned = false)
+        LIMIT 1
       `;
-      if (rows.length > 0) {
-        resolvedTenantId = rows[0].id;
-        tenantName = rows[0].name;
-        if (rows[0].plan) activatedPlan = rows[0].plan;
-        currentWalletBalance = Number(rows[0].wallet_balance || 0);
+      if (userTenant.length > 0) {
+        resolvedTenantId = userTenant[0].id;
+        tenantName = userTenant[0].name;
+        if (userTenant[0].plan) activatedPlan = userTenant[0].plan;
+        currentWalletBalance = Number(userTenant[0].wallet_balance || 0);
+      } else if (email) {
+        const rows = await sql`
+          SELECT id, name, plan, wallet_balance FROM tenants WHERE LOWER(owner_email) = ${email} ORDER BY id DESC LIMIT 1
+        `;
+        if (rows.length > 0) {
+          resolvedTenantId = rows[0].id;
+          tenantName = rows[0].name;
+          if (rows[0].plan) activatedPlan = rows[0].plan;
+          currentWalletBalance = Number(rows[0].wallet_balance || 0);
+        }
       }
     }
   } catch {}
@@ -206,14 +106,20 @@ export default async function BillingSuccessPage({
   // Fetch business accounts so user can record expense
   const accounts = await getAccounts().catch(() => []);
 
-  // Fetch real transaction amount from recent wallet transaction if rechargeAmount is not set
-  if (isWalletTopup && rechargeAmount <= 0 && resolvedTenantId) {
+  // Read verified wallet transaction amount from DB rather than untrusted URL parameters
+  if (isWalletTopup && resolvedTenantId) {
     try {
-      const lastTx = await sql`
-        SELECT amount FROM workspace_wallet_transactions
-        WHERE tenant_id = ${resolvedTenantId} AND type = 'topup'
-        ORDER BY id DESC LIMIT 1
-      `;
+      const lastTx = params.reference
+        ? await sql`
+            SELECT amount FROM workspace_wallet_transactions
+            WHERE tenant_id = ${resolvedTenantId} AND type = 'topup' AND provider_reference = ${params.reference}
+            ORDER BY id DESC LIMIT 1
+          `
+        : await sql`
+            SELECT amount FROM workspace_wallet_transactions
+            WHERE tenant_id = ${resolvedTenantId} AND type = 'topup'
+            ORDER BY id DESC LIMIT 1
+          `;
       if (lastTx.length > 0) {
         rechargeAmount = Math.abs(Number(lastTx[0].amount));
       }

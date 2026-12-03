@@ -28,12 +28,6 @@ export async function ensureDefaultRolePermissions() {
           updated_at = NOW()
       `;
     }
-
-    // Clean up temporary custom overrides for standard roles so they serve as native defaults
-    await sql`
-      DELETE FROM tenant_roles 
-      WHERE LOWER(role) IN ('super admin', 'super_admin', 'admin', 'editor')
-    `.catch(() => {});
   } catch (err) {
     console.warn("[ensureDefaultRolePermissions] Notice:", err);
   }

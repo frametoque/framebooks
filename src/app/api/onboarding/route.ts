@@ -35,8 +35,8 @@ export async function POST(req: Request) {
 
     // Insert new tenant (strictly 'Free' by default; paid plans require verified payment or coupon)
     const newTenant = await sql`
-      INSERT INTO tenants (name, plan, currency, address, created_at)
-      VALUES (${businessName}, 'Free', 'LKR', ${address}, NOW())
+      INSERT INTO tenants (name, plan, currency, address, owner_email, created_at)
+      VALUES (${businessName}, 'Free', 'LKR', ${address}, ${email || null}, NOW())
       RETURNING id
     `;
     const tenantId = newTenant[0].id;
@@ -68,28 +68,40 @@ export async function POST(req: Request) {
       `;
     }
 
-    // Process coupon code if provided
+    // Process coupon code if provided (strict date, max_redemptions, and single-use locking)
     let isComplimentary = false;
     if (couponCode && typeof couponCode === 'string') {
       const cleanCode = couponCode.trim().toUpperCase();
-      const couponRows = await sql`
-        SELECT * FROM coupons 
-        WHERE UPPER(code) = ${cleanCode} AND is_active = true
-        LIMIT 1
-      `;
-      if (couponRows.length > 0) {
+      await sql.begin(async (sqlTx) => {
+        const couponRows = await sqlTx`
+          SELECT * FROM coupons 
+          WHERE UPPER(code) = ${cleanCode} AND is_active = true
+          LIMIT 1
+          FOR UPDATE
+        `;
+        if (couponRows.length === 0) return;
         const coupon = couponRows[0];
-        await sql`
+        const now = new Date();
+        if (coupon.valid_from && new Date(coupon.valid_from) > now) return;
+        if (coupon.valid_to && new Date(coupon.valid_to) < now) return;
+        if (coupon.max_redemptions !== null && Number(coupon.redeemed_count || 0) >= Number(coupon.max_redemptions)) return;
+
+        const alreadyRedeemed = await sqlTx`
+          SELECT id FROM coupon_redemptions WHERE coupon_id = ${coupon.id} AND tenant_id = ${tenantId} LIMIT 1
+        `;
+        if (alreadyRedeemed.length > 0) return;
+
+        await sqlTx`
           INSERT INTO coupon_redemptions (coupon_id, tenant_id, user_id, redeemed_at)
           VALUES (${coupon.id}, ${tenantId}, ${dbUserId}, NOW())
         `;
-        await sql`
+        await sqlTx`
           UPDATE coupons SET redeemed_count = redeemed_count + 1 WHERE id = ${coupon.id}
         `;
 
-        if (coupon.type === 'percent' && Number(coupon.value) >= 100) {
+        if ((coupon.type === 'percent' || coupon.type === 'percentage') && Number(coupon.value) >= 100) {
           isComplimentary = true;
-          const planRows = await sql`
+          const planRows = await sqlTx`
             SELECT id, name FROM plans 
             WHERE LOWER(name) = LOWER(${plan || 'Free'}) OR LOWER(key) = LOWER(${plan || 'Free'})
             LIMIT 1
@@ -97,21 +109,21 @@ export async function POST(req: Request) {
           const planId = planRows[0]?.id || 1;
           const validatedPlanName = planRows[0]?.name || 'Pro';
 
-          await sql`
+          await sqlTx`
             UPDATE tenants SET plan = ${validatedPlanName} WHERE id = ${tenantId}
           `;
 
-          await sql`
+          await sqlTx`
             INSERT INTO subscriptions (
               tenant_id, user_id, plan_id, status, billing_interval,
-              current_period_start, current_period_end, source, created_at, updated_at
+              current_period_start, current_period_end, coupon_code, source, created_at, updated_at
             ) VALUES (
               ${tenantId}, ${dbUserId}, ${planId}, 'active', 'monthly',
-              NOW(), NOW() + interval '100 years', 'admin_comp', NOW(), NOW()
+              NOW(), NOW() + interval '100 years', ${coupon.code}, 'admin_comp', NOW(), NOW()
             )
           `;
         }
-      }
+      });
     }
 
     return NextResponse.json({ success: true, tenantId, isComplimentary });

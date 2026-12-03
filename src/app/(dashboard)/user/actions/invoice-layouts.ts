@@ -23,28 +23,23 @@ async function uploadBase64ToR2(
   tenantId: string | number,
   prefix = "asset"
 ): Promise<string> {
-  const matches = dataUrl.match(/^data:([a-zA-Z0-9/.-]+);base64,(.+)$/);
-  if (!matches) return dataUrl; // Not a base64 data URL
+  if (!dataUrl.startsWith("data:")) return dataUrl;
 
-  const contentType = matches[1];
-  const base64Data = matches[2];
-  const buffer = Buffer.from(base64Data, "base64");
-
-  let ext = "png";
-  if (contentType.includes("jpeg") || contentType.includes("jpg")) ext = "jpg";
-  else if (contentType.includes("webp")) ext = "webp";
-  else if (contentType.includes("gif")) ext = "gif";
-  else if (contentType.includes("svg")) ext = "svg";
+  const { decodeAndValidateBase64Upload } = await import("@/lib/security/upload");
+  const { buffer, detected } = decodeAndValidateBase64Upload(dataUrl, {
+    allowPdf: false,
+    maxBytes: 5 * 1024 * 1024,
+  });
 
   const timestamp = Date.now();
   const randomSuffix = Math.random().toString(36).substring(2, 8);
-  const fileName = `${prefix}-${timestamp}-${randomSuffix}.${ext}`;
+  const fileName = `${prefix}-${timestamp}-${randomSuffix}.${detected.ext}`;
   const customKey = `invoice-layouts/${tenantId}/${fileName}`;
 
   const result = await uploadToR2({
     file: buffer,
     customKey,
-    contentType,
+    contentType: detected.mime,
     folder: `invoice-layouts/${tenantId}`,
   });
 
@@ -88,18 +83,28 @@ export async function uploadInvoiceLayoutAsset(
   }
 
   try {
-    const ext = file.name.split(".").pop()?.toLowerCase() || "png";
+    const { detectSafeFileMagic } = await import("@/lib/security/upload");
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const detected = detectSafeFileMagic(buffer, { allowPdf: false });
+    if (!detected) {
+      return {
+        success: false,
+        error: "Invalid image signature. Only authentic JPG, PNG, WebP, or GIF images are allowed.",
+      };
+    }
+
     const timestamp = Date.now();
     const sanitizedBase = file.name
       .replace(/\.[^/.]+$/, "")
       .replace(/[^a-zA-Z0-9_-]/g, "_")
       .slice(0, 32);
-    const fileName = `${sanitizedBase}-${timestamp}.${ext}`;
+    const fileName = `${sanitizedBase}-${timestamp}.${detected.ext}`;
     const customKey = `invoice-layouts/${tenantId}/${fileName}`;
 
     const result = await uploadToR2({
-      file,
+      file: buffer,
       customKey,
+      contentType: detected.mime,
       folder: `invoice-layouts/${tenantId}`,
     });
 

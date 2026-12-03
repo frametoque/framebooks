@@ -3,28 +3,11 @@ export const dynamic = 'force-dynamic';
 import sql from '@/lib/db';
 import { auth } from '@/lib/auth';
 
-export async function GET(req: Request) {
-  const { searchParams } = new URL(req.url);
-  const email = searchParams.get('email');
-  
-  let userId: string | null = null;
-  
-  if (email) {
-    const userRows = await sql`
-      SELECT id FROM users 
-      WHERE LOWER(email) = LOWER(${email.trim()}) 
-      LIMIT 1
-    `;
-    if (userRows.length === 0) {
-      return NextResponse.json({ hasPasskeys: false });
-    }
-    userId = String(userRows[0].id);
-  } else {
-    const session = await auth();
-    userId = session.userId;
-    if (!userId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+export async function GET() {
+  const session = await auth();
+  const userId = session.userId;
+  if (!userId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   try {

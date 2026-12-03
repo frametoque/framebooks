@@ -42,11 +42,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Your current plan does not allow adding more team members." }, { status: 403 });
     }
 
-    // 2. Check if user already exists in the system
-    const targetUserRows = await sql`SELECT id FROM users WHERE email = ${email}`;
-    const userExists = targetUserRows && targetUserRows.length > 0;
-
-    // 3. Check if an invitation already exists
+    // 2. Check if an invitation already exists
     const existingInvite = await sql`
       SELECT id, status FROM team_invitations 
       WHERE email = ${email} AND tenant_id = ${tenantId}
@@ -59,20 +55,20 @@ export async function POST(req: Request) {
       if (existingInvite[0].status === 'accepted') {
         return NextResponse.json({ error: "This user is already part of the team." }, { status: 400 });
       }
-      // If declined, we can recreate or just update the status to pending and update the role
+      // If declined, update status to pending and update role
       await sql`
         UPDATE team_invitations SET status = 'pending', role = ${inviteRole}
         WHERE id = ${existingInvite[0].id}
       `;
     } else {
-      // 4. Create new invitation
+      // 3. Create new invitation
       await sql`
         INSERT INTO team_invitations (tenant_id, email, status, role) 
         VALUES (${tenantId}, ${email}, 'pending', ${inviteRole})
       `;
     }
 
-    // 5. Send team invitation email
+    // 4. Send team invitation email
     try {
       const tenantRows = await sql`SELECT name FROM tenants WHERE id = ${tenantId} LIMIT 1`;
       const userRows = await sql`SELECT full_name, email FROM users WHERE id = ${userId} LIMIT 1`;
@@ -91,18 +87,11 @@ export async function POST(req: Request) {
       console.warn("Failed to dispatch team invite email:", emailErr);
     }
 
-    // 6. Return appropriate message
-    if (userExists) {
-      return NextResponse.json({ 
-        success: true, 
-        message: "User invited successfully. They will receive an invitation email and dashboard notice." 
-      });
-    } else {
-      return NextResponse.json({ 
-        success: true, 
-        message: "Invitation sent. Business profile will be auto-assigned after they register." 
-      });
-    }
+    // 6. Return uniform message to prevent account enumeration
+    return NextResponse.json({
+      success: true,
+      message: "Invitation sent. The recipient will receive instructions to join your workspace.",
+    });
 
   } catch (error: any) {
     console.error("Failed to invite team member:", error);

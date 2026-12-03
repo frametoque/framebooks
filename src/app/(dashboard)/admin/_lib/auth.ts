@@ -21,18 +21,19 @@ export interface CurrentAdmin {
  * Wrapped in React.cache to deduplicate checks within the same request.
  */
 export const getAdminUser = cache(async (): Promise<CurrentAdmin | null> => {
-  // 1. Dedicated Admin Session Cookie
+  // Strictly validate dedicated post-2FA Admin Session Cookie (no NextAuth fallback)
   try {
     const cookieStore = await cookies();
     const adminToken = cookieStore.get(ADMIN_COOKIE_NAME)?.value;
 
     if (adminToken) {
       const payload = verifyAdminToken(adminToken);
-      if (payload?.id) {
+      if (payload?.id && payload.email) {
         const rows = await sql`
           SELECT id, email, full_name, system_role, is_banned, deleted_at, avatar_url
           FROM platform_admins
           WHERE id = ${payload.id}
+            AND LOWER(email) = ${payload.email.trim().toLowerCase()}
           LIMIT 1
         `;
 
@@ -55,35 +56,6 @@ export const getAdminUser = cache(async (): Promise<CurrentAdmin | null> => {
   } catch (err) {
     console.error("[getAdminUser] Token check error:", err);
   }
-
-  // 2. Fallback to NextAuth session if present and listed in platform_admins
-  try {
-    const session = await getServerSession(authOptions);
-    if (session?.user?.email) {
-      const cleanEmail = session.user.email.trim().toLowerCase();
-      const rows = await sql`
-        SELECT id, email, full_name, system_role, is_banned, deleted_at, avatar_url
-        FROM platform_admins
-        WHERE LOWER(email) = ${cleanEmail}
-        LIMIT 1
-      `;
-
-      if (rows.length > 0) {
-        const user = rows[0];
-        const role = (user.system_role || 'user') as AdminRole;
-
-        if (!user.is_banned && !user.deleted_at && isStaffRole(role)) {
-          return {
-            id: user.id,
-            email: user.email,
-            name: user.full_name || session.user.name || 'Admin',
-            systemRole: role,
-            image: user.avatar_url || session.user.image || undefined,
-          };
-        }
-      }
-    }
-  } catch {}
 
   return null;
 });

@@ -649,7 +649,11 @@ export async function resetWorkspace() {
   try {
     const { error: rbacError, context } = await requirePermission('settings', 'manage');
     if (rbacError || !context) return { success: false, error: rbacError };
-    const { tenantId, userId, sql } = context;
+    const { tenantId, userId, role, sql } = context;
+
+    if ((role || '').toLowerCase() !== 'owner') {
+      return { success: false, error: "Only the workspace owner can reset the workspace." };
+    }
 
     await sql`DELETE FROM incomes WHERE tenant_id = ${tenantId}`;
     await sql`DELETE FROM expenses WHERE tenant_id = ${tenantId}`;
@@ -674,7 +678,11 @@ export async function deleteWorkspace() {
   try {
     const { error: rbacError, context } = await requirePermission('settings', 'manage');
     if (rbacError || !context) return { success: false, error: rbacError };
-    const { tenantId, userId, sql } = context;
+    const { tenantId, userId, role, sql } = context;
+
+    if ((role || '').toLowerCase() !== 'owner') {
+      return { success: false, error: "Only the workspace owner can delete the workspace." };
+    }
 
     await sql`DELETE FROM incomes WHERE tenant_id = ${tenantId}`;
     await sql`DELETE FROM expenses WHERE tenant_id = ${tenantId}`;

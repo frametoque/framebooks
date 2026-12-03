@@ -15,7 +15,7 @@ export async function GET(request, { params }) {
       );
     }
 
-    const userEmail = session?.user?.email;
+    const userEmail = session?.user?.email?.trim().toLowerCase();
   
     if (!userEmail) {
       return NextResponse.json(
@@ -23,6 +23,14 @@ export async function GET(request, { params }) {
         { status: 400 }
       );
     }
+
+    const userRows = await sql`
+      SELECT tenant_id FROM users
+      WHERE (id = ${Number(userId) || 0} OR (email IS NOT NULL AND LOWER(email) = ${userEmail}))
+        AND deleted_at IS NULL AND (is_banned IS NULL OR is_banned = false)
+      LIMIT 1
+    `;
+    const tenantId = userRows[0]?.tenant_id || (session?.user as any)?.tenantId || null;
 
     const result = await sql`
       SELECT
@@ -36,21 +44,21 @@ export async function GET(request, { params }) {
         i.total,
         i.advance,
         i.total_due,
-        
         i.payment_status,
         i.created_at,
         i.tax_rate,
         i.bank_account_id,
         ba.name as bank_account_name,
-        ba.number as bank_account_number,
-        ba.bank as bank_account_bank,
+        ba.account_number as bank_account_number,
+        ba.bank_name as bank_account_bank,
         ba.branch as bank_account_branch,
         COALESCE(ac.full_name, i.user_email) as client_name,
         ac.address as billing_address
       FROM public.invoices i
-      LEFT JOIN public.clients ac ON LOWER(i.user_email) = LOWER(ac.email)
-      LEFT JOIN public.bank_accs ba ON COALESCE(i.bank_account_id, (SELECT id FROM public.bank_accs WHERE is_default = 1 LIMIT 1)) = ba.id
-      WHERE i.invoice_id = ${invoice_id} AND LOWER(i.user_email) = LOWER(${userEmail})
+      LEFT JOIN public.clients ac ON LOWER(i.user_email) = LOWER(ac.email) AND ac.tenant_id = i.tenant_id
+      LEFT JOIN public.accounts ba ON COALESCE(i.bank_account_id, (SELECT id FROM public.accounts WHERE tenant_id = i.tenant_id AND is_default = true LIMIT 1)) = ba.id AND ba.tenant_id = i.tenant_id
+      WHERE i.invoice_id = ${invoice_id}
+        AND (LOWER(i.user_email) = LOWER(${userEmail}) OR (${tenantId}::int IS NOT NULL AND i.tenant_id = ${tenantId}))
     `;
 
     if (result.length === 0) {

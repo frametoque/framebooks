@@ -20,11 +20,16 @@ export const getTenantId = cache(async function getTenantId() {
 
   // Query active tenant_id directly from users so workspace switching reflects immediately
   const userRows = safeId > 0
-    ? await sql`SELECT tenant_id FROM users WHERE id = ${safeId} LIMIT 1`
-    : await sql`SELECT tenant_id FROM users WHERE email IS NOT NULL AND LOWER(email) = ${email || ''} LIMIT 1`;
+    ? await sql`SELECT tenant_id, is_banned, deleted_at FROM users WHERE id = ${safeId} LIMIT 1`
+    : await sql`SELECT tenant_id, is_banned, deleted_at FROM users WHERE email IS NOT NULL AND LOWER(email) = ${email || ''} LIMIT 1`;
 
-  if (userRows && userRows.length > 0 && userRows[0].tenant_id) {
-    return String(userRows[0].tenant_id);
+  if (userRows && userRows.length > 0) {
+    if (userRows[0].is_banned || userRows[0].deleted_at) {
+      return null;
+    }
+    if (userRows[0].tenant_id) {
+      return String(userRows[0].tenant_id);
+    }
   }
 
   if ((session?.user as any)?.tenantId) {
@@ -52,22 +57,28 @@ export async function uploadReceipt(formData: FormData, type: 'income' | 'expens
     throw new Error("File size exceeds 10MB limit. Please upload a smaller receipt.");
   }
 
-  // Allowed MIME types for financial receipts
+  // Allowed MIME types and magic bytes for financial receipts
   const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
   if (!ALLOWED_MIME_TYPES.includes(file.type)) {
     throw new Error("Invalid file type. Only JPG, PNG, WebP, and PDF documents are allowed.");
   }
 
   try {
+    const { detectSafeFileMagic } = await import("@/lib/security/upload");
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const detected = detectSafeFileMagic(buffer, { allowPdf: true });
+    if (!detected) {
+      throw new Error("Invalid file contents. Only authentic JPG, PNG, WebP, or PDF files are allowed.");
+    }
+
     const { uploadToR2 } = await import('@/lib/r2');
     const randomSuffix = crypto.randomUUID().slice(0, 12);
-    const cleanBaseName = file.name.replace(/[^a-zA-Z0-9.-]/g, '_').slice(0, 50);
-    const cleanFileName = `${tenantId ? `tenant-${tenantId}-` : ''}${Date.now()}-${randomSuffix}-${cleanBaseName}`;
+    const cleanFileName = `${tenantId ? `tenant-${tenantId}-` : ''}${Date.now()}-${randomSuffix}.${detected.ext}`;
     const result = await uploadToR2({
-      file,
+      file: buffer,
       fileName: cleanFileName,
       folder: `receipts/${type}`,
-      contentType: file.type,
+      contentType: detected.mime,
     });
     
     await logSystemAction(`Uploaded ${type} receipt: "${file.name}"`);
@@ -3308,40 +3319,38 @@ export async function recordInvoicePayment(
 }
 
 export async function submitBankSlip(invoiceId: string, slipBase64: string, amount?: string | number) {
-  const { error: rbacError } = await requirePermission('invoices', 'update');
-  if (rbacError) throw new Error(rbacError);
+  const { error: rbacError, context } = await requirePermission('invoices', 'update');
+  if (rbacError || !context?.tenantId) throw new Error(rbacError || "Unauthorized");
+  const tenantId = context.tenantId;
 
   try {
-    const invoiceRows = await sql`SELECT total, total_due, category FROM invoices WHERE invoice_id = ${invoiceId}`;
+    const invoiceRows = await sql`
+      SELECT total, total_due, category FROM invoices
+      WHERE invoice_id = ${invoiceId} AND tenant_id = ${tenantId}
+      LIMIT 1
+    `;
     if (invoiceRows.length === 0) return { success: false, error: "Invoice not found" };
 
     const invoice = invoiceRows[0];
     const currentDue = parseFloat(invoice.total_due != null ? invoice.total_due : invoice.total || '0');
     let slipAmount = parseFloat(String(amount ?? ''));
-    if (isNaN(slipAmount)) slipAmount = currentDue;
+    if (isNaN(slipAmount) || slipAmount <= 0) slipAmount = currentDue;
 
-    let slipUrl = slipBase64;
-    if (typeof slipBase64 === 'string' && slipBase64.startsWith('data:')) {
-      const matches = slipBase64.match(/^data:(.+);base64,(.*)$/);
-      if (!matches) throw new Error('Invalid slip data');
-      const mimeType = matches[1];
-      const base64Data = matches[2];
-      const fileExtension = mimeType.split('/')[1].split('+')[0] || 'png';
-      const binary = Buffer.from(base64Data, 'base64');
-      const cleanFileName = `${Date.now()}-${invoiceId}.${fileExtension}`;
-      const { uploadToR2 } = await import('@/lib/r2');
-      const result = await uploadToR2({
-        file: binary,
-        fileName: cleanFileName,
-        folder: 'payment-slips',
-        contentType: mimeType,
-      });
-      slipUrl = result.url;
-    }
+    const { decodeAndValidateBase64Upload } = await import('@/lib/security/upload');
+    const { buffer, detected } = decodeAndValidateBase64Upload(slipBase64, { allowPdf: true });
+    const cleanFileName = `tenant-${tenantId}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${detected.ext}`;
+    const { uploadToR2 } = await import('@/lib/r2');
+    const result = await uploadToR2({
+      file: buffer,
+      fileName: cleanFileName,
+      folder: 'payment-slips',
+      contentType: detected.mime,
+    });
+    const slipUrl = result.url;
 
     await sql`
-      INSERT INTO invoice_payment_slips (invoice_id, slip_url, amount, status)
-      VALUES (${invoiceId}, ${slipUrl}, ${slipAmount}, 'pending')
+      INSERT INTO invoice_payment_slips (invoice_id, slip_url, amount, status, tenant_id)
+      VALUES (${invoiceId}, ${slipUrl}, ${slipAmount}, 'pending', ${String(tenantId)})
     `;
 
     return { success: true };
@@ -3352,18 +3361,30 @@ export async function submitBankSlip(invoiceId: string, slipBase64: string, amou
 }
 
 export async function approveBankSlip(invoiceId: string, slipId: number) {
-  const { error: rbacError } = await requirePermission('team', 'manage');
-  if (rbacError) throw new Error(rbacError);
+  const { error: rbacError, context } = await requirePermission('team', 'manage');
+  if (rbacError || !context?.tenantId) throw new Error(rbacError || "Unauthorized");
+  const tenantId = context.tenantId;
 
   try {
-    const slipRows = await sql`SELECT amount FROM invoice_payment_slips WHERE invoice_id = ${invoiceId} AND id = ${slipId}`;
+    const slipRows = await sql`
+      SELECT ips.amount
+      FROM invoice_payment_slips ips
+      JOIN invoices i ON i.invoice_id = ips.invoice_id
+      WHERE ips.invoice_id = ${invoiceId}
+        AND ips.id = ${slipId}
+        AND i.tenant_id = ${tenantId}
+    `;
     if (slipRows.length === 0) return { success: false, error: "Slip not found" };
 
     const slipAmount = parseFloat(slipRows[0].amount || "0");
     await sql`
-      UPDATE invoice_payment_slips 
+      UPDATE invoice_payment_slips ips
       SET status = 'approved', reviewed_at = CURRENT_TIMESTAMP
-      WHERE id = ${slipId}
+      FROM invoices i
+      WHERE ips.id = ${slipId}
+        AND ips.invoice_id = ${invoiceId}
+        AND i.invoice_id = ips.invoice_id
+        AND i.tenant_id = ${tenantId}
     `;
 
     const paymentDate = new Date().toISOString().split('T')[0];
@@ -3378,18 +3399,26 @@ export async function approveBankSlip(invoiceId: string, slipId: number) {
 }
 
 export async function declineBankSlip(invoiceId: string, slipId?: string | number) {
-  const { error: rbacError } = await requirePermission('team', 'manage');
-  if (rbacError) throw new Error(rbacError);
+  const { error: rbacError, context } = await requirePermission('team', 'manage');
+  if (rbacError || !context?.tenantId) throw new Error(rbacError || "Unauthorized");
+  const tenantId = context.tenantId;
 
   try {
     let slipRows: any[] = [];
     if (slipId != null) {
-      slipRows = await sql`SELECT * FROM invoice_payment_slips WHERE invoice_id = ${invoiceId} AND id = ${slipId}`;
+      slipRows = await sql`
+        SELECT ips.*
+        FROM invoice_payment_slips ips
+        JOIN invoices i ON i.invoice_id = ips.invoice_id
+        WHERE ips.invoice_id = ${invoiceId} AND ips.id = ${slipId} AND i.tenant_id = ${tenantId}
+      `;
     } else {
       slipRows = await sql`
-        SELECT * FROM invoice_payment_slips
-        WHERE invoice_id = ${invoiceId} AND status = 'pending'
-        ORDER BY uploaded_at ASC, id ASC
+        SELECT ips.*
+        FROM invoice_payment_slips ips
+        JOIN invoices i ON i.invoice_id = ips.invoice_id
+        WHERE ips.invoice_id = ${invoiceId} AND ips.status = 'pending' AND i.tenant_id = ${tenantId}
+        ORDER BY ips.uploaded_at ASC, ips.id ASC
         LIMIT 1
       `;
     }
@@ -3409,26 +3438,32 @@ export async function declineBankSlip(invoiceId: string, slipId?: string | numbe
       }
     }
 
-    // Delete the slip record from the database
+    // Delete the slip record from the database scoped to tenant invoice
     await sql`
-      DELETE FROM invoice_payment_slips
-      WHERE id = ${slip.id}
+      DELETE FROM invoice_payment_slips ips
+      USING invoices i
+      WHERE ips.id = ${slip.id}
+        AND ips.invoice_id = ${invoiceId}
+        AND i.invoice_id = ips.invoice_id
+        AND i.tenant_id = ${tenantId}
     `;
 
     const remainingPendingRows = await sql`
-      SELECT id FROM invoice_payment_slips
-      WHERE invoice_id = ${invoiceId} AND status = 'pending'
+      SELECT ips.id FROM invoice_payment_slips ips
+      JOIN invoices i ON i.invoice_id = ips.invoice_id
+      WHERE ips.invoice_id = ${invoiceId} AND ips.status = 'pending' AND i.tenant_id = ${tenantId}
     `;
     const approvedRows = await sql`
-      SELECT id FROM invoice_payment_slips
-      WHERE invoice_id = ${invoiceId} AND status = 'approved'
+      SELECT ips.id FROM invoice_payment_slips ips
+      JOIN invoices i ON i.invoice_id = ips.invoice_id
+      WHERE ips.invoice_id = ${invoiceId} AND ips.status = 'approved' AND i.tenant_id = ${tenantId}
     `;
 
     if (remainingPendingRows.length === 0 && approvedRows.length === 0) {
       await sql`
         UPDATE invoices
         SET payment_status = 'pending'
-        WHERE invoice_id = ${invoiceId}
+        WHERE invoice_id = ${invoiceId} AND tenant_id = ${tenantId}
       `;
     }
 
@@ -3441,14 +3476,20 @@ export async function declineBankSlip(invoiceId: string, slipId?: string | numbe
 }
 
 export async function undoApprovedBankSlipPayment(invoiceId: string, slipId: number) {
-  const { error: rbacError } = await requirePermission('team', 'manage');
-  if (rbacError) throw new Error(rbacError);
+  const { error: rbacError, context } = await requirePermission('team', 'manage');
+  if (rbacError || !context?.tenantId) throw new Error(rbacError || "Unauthorized");
+  const tenantId = context.tenantId;
 
   try {
-    // First, get the specific slip to find its amount
+    // First, get the specific slip scoped to tenant invoice to find its amount
     const slipRows = await sql`
-      SELECT amount FROM invoice_payment_slips
-      WHERE invoice_id = ${invoiceId} AND id = ${slipId} AND status = 'approved'
+      SELECT ips.amount
+      FROM invoice_payment_slips ips
+      JOIN invoices i ON i.invoice_id = ips.invoice_id
+      WHERE ips.invoice_id = ${invoiceId}
+        AND ips.id = ${slipId}
+        AND ips.status = 'approved'
+        AND i.tenant_id = ${tenantId}
     `;
 
     if (slipRows.length === 0) {
@@ -3456,8 +3497,6 @@ export async function undoApprovedBankSlipPayment(invoiceId: string, slipId: num
     }
 
     const slipAmount = parseFloat(slipRows[0].amount || "0");
-
-    const tenantId = await getTenantId();
 
     // Find the corresponding income record for this specific slip
     const incomeRows = await sql`
@@ -3472,11 +3511,14 @@ export async function undoApprovedBankSlipPayment(invoiceId: string, slipId: num
     `;
 
     if (incomeRows.length === 0) {
-      // Even if no income record found, we can still mark the slip as declined
       await sql`
-        UPDATE invoice_payment_slips
+        UPDATE invoice_payment_slips ips
         SET status = 'declined', reviewed_at = CURRENT_TIMESTAMP
-        WHERE id = ${slipId}
+        FROM invoices i
+        WHERE ips.id = ${slipId}
+          AND ips.invoice_id = ${invoiceId}
+          AND i.invoice_id = ips.invoice_id
+          AND i.tenant_id = ${tenantId}
       `;
 
       await logSystemAction(`Marked bank slip ${slipId} as declined (no income record to reverse).`);
@@ -3490,9 +3532,13 @@ export async function undoApprovedBankSlipPayment(invoiceId: string, slipId: num
 
     // Mark the slip as declined
     await sql`
-      UPDATE invoice_payment_slips
+      UPDATE invoice_payment_slips ips
       SET status = 'declined', reviewed_at = CURRENT_TIMESTAMP
-      WHERE id = ${slipId}
+      FROM invoices i
+      WHERE ips.id = ${slipId}
+        AND ips.invoice_id = ${invoiceId}
+        AND i.invoice_id = ips.invoice_id
+        AND i.tenant_id = ${tenantId}
     `;
 
     await logSystemAction(`Declined approved bank slip ${slipId} for invoice ${invoiceId}. Reversed income record of ${slipAmount}.`);
@@ -3509,38 +3555,36 @@ export async function adminUploadPaymentSlip(invoiceId: string, slipBase64: stri
     if (rbacError) return { success: false, error: rbacError };
 
     const tenantId = await getTenantId();
+    if (!tenantId) return { success: false, error: "Unauthorized" };
+
+    // Validate invoice ownership
+    const invCheck = await sql`SELECT invoice_id FROM invoices WHERE invoice_id = ${invoiceId} AND tenant_id = ${tenantId} LIMIT 1`;
+    if (invCheck.length === 0) {
+      return { success: false, error: "Invoice not found" };
+    }
 
     // Validate amount
     if (!Number.isFinite(amount) || amount <= 0) {
       return { success: false, error: "Please enter a valid payment amount" };
     }
 
-    // Process the slip image
-    let slipUrl = slipBase64;
-    if (typeof slipBase64 === 'string' && slipBase64.startsWith('data:')) {
-      const matches = slipBase64.match(/^data:(.+);base64,(.*)$/);
-      if (!matches) {
-        throw new Error('Invalid slip data');
-      }
-      const mimeType = matches[1];
-      const base64Data = matches[2];
-      const fileExtension = mimeType.split('/')[1].split('+')[0] || 'png';
-      const binary = Buffer.from(base64Data, 'base64');
-      const cleanFileName = `${Date.now()}-${invoiceId}.${fileExtension}`;
-      const { uploadToR2 } = await import('@/lib/r2');
-      const result = await uploadToR2({
-        file: binary,
-        fileName: cleanFileName,
-        folder: 'payment-slips',
-        contentType: mimeType,
-      });
-      slipUrl = result.url;
-    }
+    // Process the slip image strictly via validated base64 magic-byte upload
+    const { decodeAndValidateBase64Upload } = await import('@/lib/security/upload');
+    const { buffer, detected } = decodeAndValidateBase64Upload(slipBase64, { allowPdf: true });
+    const cleanFileName = `tenant-${tenantId}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${detected.ext}`;
+    const { uploadToR2 } = await import('@/lib/r2');
+    const result = await uploadToR2({
+      file: buffer,
+      fileName: cleanFileName,
+      folder: 'payment-slips',
+      contentType: detected.mime,
+    });
+    const slipUrl = result.url;
 
     // Insert the slip with 'approved' status and mark as admin-uploaded
     await sql`
-      INSERT INTO invoice_payment_slips (invoice_id, slip_url, amount, status, reviewed_at, review_note)
-      VALUES (${invoiceId}, ${slipUrl}, ${amount}, 'approved', CURRENT_TIMESTAMP, 'Added by admin')
+      INSERT INTO invoice_payment_slips (invoice_id, slip_url, amount, status, reviewed_at, review_note, tenant_id)
+      VALUES (${invoiceId}, ${slipUrl}, ${amount}, 'approved', CURRENT_TIMESTAMP, 'Added by admin', ${String(tenantId)})
     `;
 
     await sql`
@@ -3559,34 +3603,29 @@ export async function adminUploadPaymentSlip(invoiceId: string, slipBase64: stri
 
 // -- PAYMENT SLIPS --
 export async function submitPaymentSlip(invoiceId: string, amount: number, slipBase64: string) {
-  const { error: rbacError } = await requirePermission('team', 'manage');
-  if (rbacError) throw new Error(rbacError);
+  const { error: rbacError, context } = await requirePermission('team', 'manage');
+  if (rbacError || !context?.tenantId) throw new Error(rbacError || "Unauthorized");
+  const tenantId = context.tenantId;
 
   try {
-    let slipUrl = slipBase64;
-    if (typeof slipBase64 === 'string' && slipBase64.startsWith('data:')) {
-      const matches = slipBase64.match(/^data:(.+);base64,(.*)$/);
-      if (!matches) {
-        throw new Error('Invalid slip data');
-      }
-      const mimeType = matches[1];
-      const base64Data = matches[2];
-      const fileExtension = mimeType.split('/')[1].split('+')[0] || 'png';
-      const binary = Buffer.from(base64Data, 'base64');
-      const cleanFileName = `${Date.now()}-${invoiceId}.${fileExtension}`;
-      const { uploadToR2 } = await import('@/lib/r2');
-      const result = await uploadToR2({
-        file: binary,
-        fileName: cleanFileName,
-        folder: 'payment-slips',
-        contentType: mimeType,
-      });
-      slipUrl = result.url;
-    }
+    const invCheck = await sql`SELECT invoice_id FROM invoices WHERE invoice_id = ${invoiceId} AND tenant_id = ${tenantId} LIMIT 1`;
+    if (invCheck.length === 0) return { success: false, error: "Invoice not found" };
+
+    const { decodeAndValidateBase64Upload } = await import('@/lib/security/upload');
+    const { buffer, detected } = decodeAndValidateBase64Upload(slipBase64, { allowPdf: true });
+    const cleanFileName = `tenant-${tenantId}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${detected.ext}`;
+    const { uploadToR2 } = await import('@/lib/r2');
+    const result = await uploadToR2({
+      file: buffer,
+      fileName: cleanFileName,
+      folder: 'payment-slips',
+      contentType: detected.mime,
+    });
+    const slipUrl = result.url;
 
     await sql`
-      INSERT INTO invoice_payment_slips (invoice_id, slip_url, amount, status)
-      VALUES (${invoiceId}, ${slipUrl}, ${amount}, 'pending')
+      INSERT INTO invoice_payment_slips (invoice_id, slip_url, amount, status, tenant_id)
+      VALUES (${invoiceId}, ${slipUrl}, ${amount}, 'pending', ${String(tenantId)})
     `;
 
     await logSystemAction(`Payment slip submitted for invoice ${invoiceId}: LKR ${amount}`);

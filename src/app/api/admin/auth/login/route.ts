@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
   } catch (err: any) {
     console.error("[Admin Login API] Error:", err);
     return NextResponse.json(
-      { success: false, error: err?.message || "An unexpected error occurred." },
+      { success: false, error: "An unexpected error occurred." },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }

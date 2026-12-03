@@ -1020,11 +1020,11 @@ export const guideGroups: GuideGroup[] = [
           },
           {
             title: '6. Field-Level Authenticated Encryption (AES-256-GCM)',
-            content: 'Your confidential records are protected with multi-layer application encryption before reaching database disks.',
+            content: 'Your confidential records are protected with application-layer authenticated encryption before storage.',
             bullets: [
-              'Highly sensitive fields (bank account numbers, client phone numbers, addresses, tax IDs, and profile details) are encrypted using AES-256-GCM',
-              'Data Encryption Keys (DEKs) are uniquely derived per tenant using HKDF-SHA256, ensuring absolute multi-tenant cryptographic isolation',
-              'Fast searchable lookups operate via tenant-isolated HMAC-SHA256 blind indexes without ever exposing plaintext'
+              'Sensitive fields (bank account numbers, branches, client phone numbers, addresses, and tax IDs) are encrypted using AES-256-GCM',
+              'Data Encryption Keys (DEKs) are uniquely derived per tenant using HKDF-SHA256 for multi-tenant cryptographic isolation',
+              'Fast searchable lookups operate via tenant-isolated HMAC-SHA256 blind indexes'
             ]
           }
         ]

@@ -101,13 +101,21 @@ export default function QuotationsPage() {
       element.style.color = "#000000";
       element.style.fontFamily = "sans-serif";
       
-      // Basic HTML for the quotation
+      const esc = (v: unknown) =>
+        String(v ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+
+      // Basic HTML for the quotation (all dynamic values HTML-escaped)
       element.innerHTML = `
-        <h1 style="font-size: 24px; font-weight: bold; margin-bottom: 20px;">Quotation ${qNum}</h1>
-        <p><strong>Project:</strong> ${q.description || "Project"}</p>
-        <p><strong>Date:</strong> ${new Date(q.date).toLocaleDateString()}</p>
-        <p><strong>Client Name:</strong> ${q.client_name || ""}</p>
-        <p><strong>Client Email:</strong> ${q.email || ""}</p>
+        <h1 style="font-size: 24px; font-weight: bold; margin-bottom: 20px;">Quotation ${esc(qNum)}</h1>
+        <p><strong>Project:</strong> ${esc(q.description || "Project")}</p>
+        <p><strong>Date:</strong> ${esc(new Date(q.date).toLocaleDateString())}</p>
+        <p><strong>Client Name:</strong> ${esc(q.client_name || "")}</p>
+        <p><strong>Client Email:</strong> ${esc(q.email || "")}</p>
         <br/><br/>
         <table style="width: 100%; border-collapse: collapse;">
           <thead>
@@ -121,10 +129,10 @@ export default function QuotationsPage() {
           <tbody>
             ${(q.items || []).map((item: any) => `
               <tr style="border-bottom: 1px solid #eee;">
-                <td style="padding: 8px;">${item.description}</td>
-                <td style="padding: 8px;">${item.quantity}</td>
-                <td style="padding: 8px;">${parseFloat(item.price).toFixed(2)}</td>
-                <td style="padding: 8px;">${parseFloat(item.total).toFixed(2)}</td>
+                <td style="padding: 8px;">${esc(item.description)}</td>
+                <td style="padding: 8px;">${esc(item.quantity)}</td>
+                <td style="padding: 8px;">${esc(parseFloat(item.price).toFixed(2))}</td>
+                <td style="padding: 8px;">${esc(parseFloat(item.total).toFixed(2))}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -219,19 +227,27 @@ export default function QuotationsPage() {
       element.style.color = "#000000";
       element.style.fontFamily = "sans-serif";
 
+      const esc = (v: unknown) =>
+        String(v ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+
       const itemsHtml = (q.items && q.items.length > 0) ? q.items.map((item: any) => `
         <tr style="border-bottom: 1px solid #e5e7eb;">
-          <td style="padding: 12px 0;">${item.description}</td>
-          <td style="padding: 12px 0; text-align: center;">${item.quantity}</td>
-          <td style="padding: 12px 0; text-align: right;">${formatLKR(item.rate)}</td>
-          <td style="padding: 12px 0; text-align: right; font-weight: bold;">${formatLKR(item.quantity * item.rate)}</td>
+          <td style="padding: 12px 0;">${esc(item.description)}</td>
+          <td style="padding: 12px 0; text-align: center;">${esc(item.quantity)}</td>
+          <td style="padding: 12px 0; text-align: right;">${esc(formatLKR(item.rate))}</td>
+          <td style="padding: 12px 0; text-align: right; font-weight: bold;">${esc(formatLKR(item.quantity * item.rate))}</td>
         </tr>
       `).join("") : `
         <tr style="border-bottom: 1px solid #e5e7eb;">
-          <td style="padding: 12px 0;">${q.description || 'Services'}</td>
+          <td style="padding: 12px 0;">${esc(q.description || 'Services')}</td>
           <td style="padding: 12px 0; text-align: center;">1</td>
-          <td style="padding: 12px 0; text-align: right;">${formatLKR(q.amount)}</td>
-          <td style="padding: 12px 0; text-align: right; font-weight: bold;">${formatLKR(q.amount)}</td>
+          <td style="padding: 12px 0; text-align: right;">${esc(formatLKR(q.amount))}</td>
+          <td style="padding: 12px 0; text-align: right; font-weight: bold;">${esc(formatLKR(q.amount))}</td>
         </tr>
       `;
 
@@ -239,17 +255,17 @@ export default function QuotationsPage() {
         <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 40px;">
           <div>
             <h1 style="font-size: 28px; font-weight: bold; margin: 0; color: #111827;">QUOTATION</h1>
-            <p style="color: #6b7280; margin: 4px 0 0 0;">QT-${String(q.id).padStart(5, '0')}</p>
+            <p style="color: #6b7280; margin: 4px 0 0 0;">QT-${esc(String(q.id).padStart(5, '0'))}</p>
           </div>
           <div style="text-align: right;">
-            <p style="font-weight: bold; margin: 0; font-size: 16px;">${tInfo?.company_name || 'FrameBooks'}</p>
-            <p style="color: #6b7280; margin: 4px 0 0 0;">Date: ${q.date}</p>
+            <p style="font-weight: bold; margin: 0; font-size: 16px;">${esc(tInfo?.company_name || 'FrameBooks')}</p>
+            <p style="color: #6b7280; margin: 4px 0 0 0;">Date: ${esc(q.date)}</p>
           </div>
         </div>
         <div style="margin-bottom: 40px; background: #f9fafb; padding: 20px; border-radius: 8px;">
           <p style="color: #6b7280; font-size: 12px; text-transform: uppercase; margin: 0 0 8px 0; font-weight: bold;">Quotation For:</p>
-          <p style="font-size: 16px; font-weight: bold; margin: 0 0 4px 0;">${q.client_name || (q as any).client || 'Client'}</p>
-          ${q.billing_address ? `<p style="color: #4b5563; margin: 0; white-space: pre-line;">${q.billing_address}</p>` : ''}
+          <p style="font-size: 16px; font-weight: bold; margin: 0 0 4px 0;">${esc(q.client_name || (q as any).client || 'Client')}</p>
+          ${q.billing_address ? `<p style="color: #4b5563; margin: 0; white-space: pre-line;">${esc(q.billing_address)}</p>` : ''}
         </div>
         <table style="width: 100%; border-collapse: collapse; margin-bottom: 40px;">
           <thead>
@@ -266,7 +282,7 @@ export default function QuotationsPage() {
           <div style="width: 250px;">
             <div style="display: flex; justify-content: space-between; padding: 8px 0; border-top: 2px solid #111827; font-weight: bold; font-size: 16px;">
               <span>Total:</span>
-              <span>${formatLKR(q.amount)}</span>
+              <span>${esc(formatLKR(q.amount))}</span>
             </div>
           </div>
         </div>

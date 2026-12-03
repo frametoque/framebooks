@@ -1167,7 +1167,7 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
                 <MdLock className="w-3 h-3 text-brand-500" />
               </div>
               <p className="text-[11px] leading-snug">
-                Your data stays secure with <span className="text-brand-500 font-medium">enterprise encryption</span>. &copy; {new Date().getFullYear()}. <a href="https://frametoque.com" target="_blank" rel="noopener noreferrer" className="hover:text-brand-400 transition-colors hover:underline">FrameToque</a>.
+                Protected with HTTPS in transit and <span className="text-brand-500 font-medium">AES-256-GCM field encryption</span>. &copy; {new Date().getFullYear()}. <a href="https://frametoque.com" target="_blank" rel="noopener noreferrer" className="hover:text-brand-400 transition-colors hover:underline">FrameToque</a>.
               </p>
             </div>
 

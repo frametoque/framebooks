@@ -112,13 +112,18 @@ export async function uploadToR2({
     throw new Error("Unsupported file type for upload");
   }
 
-  // Construct the object key and validate extension
+  // Construct the object key and validate extension unconditionally (even for customKey)
+  const DANGEROUS_EXTENSIONS = ["html", "htm", "xhtml", "svg", "svgz", "js", "mjs", "cjs", "php", "sh", "exe", "bat", "cmd", "vbs", "xml", "swf"];
   let key: string;
   if (customKey) {
-    key = customKey.replace(/^\/+/, "");
+    const cleanCustom = customKey.replace(/^\/+/, "").replace(/\.\./g, "");
+    const customExt = cleanCustom.split(".").pop()?.toLowerCase();
+    if (customExt && DANGEROUS_EXTENSIONS.includes(customExt)) {
+      throw new Error(`File extension '.${customExt}' is restricted for security.`);
+    }
+    key = cleanCustom;
   } else {
     const ext = (fileName || "").split(".").pop()?.toLowerCase();
-    const DANGEROUS_EXTENSIONS = ["html", "htm", "svg", "js", "mjs", "php", "sh", "exe", "bat", "cmd", "vbs"];
     if (ext && DANGEROUS_EXTENSIONS.includes(ext)) {
       throw new Error(`File extension '.${ext}' is restricted for security.`);
     }

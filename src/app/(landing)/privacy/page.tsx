@@ -47,8 +47,8 @@ export default function PrivacyPolicyPage() {
             <h2 className="text-xl sm:text-2xl font-bold text-[#082830]">3. How We Protect Your Data</h2>
             <p>Security is the foundation of Framebooks. We implement rigorous safeguards to protect sensitive business records:</p>
             <ul className="list-disc pl-5 space-y-1.5">
-              <li><strong>Bank-Grade Encryption:</strong> All sensitive financial fields (account numbers, client details) are protected with authenticated AES-256 encryption at rest and TLS 1.3 in transit.</li>
-              <li><strong>Multi-Tenant Isolation:</strong> Your business records reside in isolated tenant containers with cryptographic row verification to prevent unauthorized cross-tenant data access.</li>
+              <li><strong>Authenticated Field Encryption:</strong> Sensitive financial and contact fields (such as bank account numbers, branches, and client contact details) are encrypted at the application layer with AES-256-GCM, and connections to our web servers use HTTPS/TLS.</li>
+              <li><strong>Multi-Tenant Isolation:</strong> Your business records are logically isolated per workspace via server-side tenant authorization checks and per-tenant cryptographic key binding on encrypted fields.</li>
               <li><strong>Biometric Passkeys:</strong> Support for modern FIDO2/WebAuthn standards (Touch ID, Face ID, Windows Hello) eliminates phishing risks associated with traditional passwords.</li>
               <li><strong>System Audit Trails:</strong> Every critical record modification, invoice generation, and security configuration is permanently recorded in an immutable audit log.</li>
             </ul>
