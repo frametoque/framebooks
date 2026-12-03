@@ -34,7 +34,7 @@ const SECTION_METADATA: Record<string, { title: string; description: string }> =
 export async function generateMetadata({
   params,
 }: {
-  params: Promise<{ section: string }> | { section: string };
+  params: Promise<{ section: string }>;
 }) {
   const resolvedParams = await params;
   const section = resolvedParams?.section || "";
@@ -49,7 +49,7 @@ export async function generateMetadata({
 export default async function SettingsSectionPage({
   params,
 }: {
-  params: Promise<{ section: string }> | { section: string };
+  params: Promise<{ section: string }>;
 }) {
   const resolvedParams = await params;
   const section = resolvedParams?.section || "";

@@ -12,7 +12,7 @@ export async function generateStaticParams() {
 export async function generateMetadata({
   params,
 }: {
-  params: Promise<{ slug: string }> | { slug: string };
+  params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
   const article = guideGroups.flatMap((g) => g.articles).find((a) => a.slug === slug);
@@ -27,7 +27,7 @@ export async function generateMetadata({
 export default async function GuideArticlePage({
   params,
 }: {
-  params: Promise<{ slug: string }> | { slug: string };
+  params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
   let foundArticle = null;
