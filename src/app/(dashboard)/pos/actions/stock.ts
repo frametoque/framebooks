@@ -385,6 +385,10 @@ export async function savePosSettingsAction(settings: Partial<PosSettings>) {
 }
 
 export async function seedFtDemoStockAction(): Promise<{ success: boolean; message: string }> {
+  if (process.env.NODE_ENV === "production" || process.env.ENABLE_DEMO_SEED !== "true") {
+    return { success: false, message: "Demo seeding is disabled in production." };
+  }
+
   const perm = await requirePosPermission('pos.use');
   if (perm.error || !perm.context) return { success: false, message: perm.error || "Unauthorized" };
   const tenantId = Number(perm.context.tenantId);
@@ -392,7 +396,7 @@ export async function seedFtDemoStockAction(): Promise<{ success: boolean; messa
   const tenantRows = await sql`SELECT name FROM tenants WHERE id = ${tenantId} LIMIT 1`;
   const tenantName = tenantRows[0]?.name || '';
 
-  if (tenantName.toLowerCase().includes('ft demo') || tenantName.toLowerCase().includes('ft')) {
+  if (tenantName.toLowerCase().includes('ft demo')) {
     await seedFtDemoTenantStock(tenantId);
     return { success: true, message: "Demo stock products seeded for FT DEMO." };
   }

@@ -39,9 +39,11 @@ export default async function PosPage() {
   let tenantLogoUrl = user.tenant_logo_url || null;
   const tenantAccentColor = user.tenant_accent_color || null;
 
-  // Automatically seed test products for FT DEMO tenant
-  if (tenantName.toLowerCase().includes("ft demo") || tenantName.toLowerCase().includes("ft")) {
-    await seedFtDemoTenantStock(tenantId);
+  // Automatic logo fallback and dev-only demo seeding for FT DEMO tenant
+  if (tenantName.toLowerCase().includes("ft demo")) {
+    if (process.env.NODE_ENV !== "production" && process.env.ENABLE_DEMO_SEED === "true") {
+      await seedFtDemoTenantStock(tenantId);
+    }
     if (!tenantLogoUrl) {
       tenantLogoUrl = "/logos/ft/logo.png";
     }

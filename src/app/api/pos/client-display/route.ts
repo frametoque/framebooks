@@ -115,7 +115,7 @@ export async function GET(req: NextRequest) {
       const t = tenantRows[0];
       let tName = t?.name || "Framebooks POS";
       let tLogo = t?.logo_url || null;
-      if (tName.toLowerCase().includes("ft demo") || tName.toLowerCase().includes("ft")) {
+      if (tName.toLowerCase().includes("ft demo")) {
         if (!tLogo) tLogo = "/logos/ft/logo.png";
       }
 

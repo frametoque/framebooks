@@ -307,8 +307,10 @@ export async function ensurePosSchema() {
       )
     `.catch(() => {});
 
-    // Seed test stock for FT DEMO tenant if present
-    await seedFtDemoTenantStock();
+    // Seed test stock for FT DEMO tenant only when explicitly enabled outside production
+    if (process.env.NODE_ENV !== "production" && process.env.ENABLE_DEMO_SEED === "true") {
+      await seedFtDemoTenantStock();
+    }
   } catch (err) {
     console.error("[POS DB Init] Error verifying or migrating schema:", err);
   } finally {
@@ -324,6 +326,9 @@ export async function ensurePosSchema() {
  * Idempotent: checks for existing SKUs before inserting so it never duplicates records.
  */
 export async function seedFtDemoTenantStock(targetTenantId?: number) {
+  if (process.env.NODE_ENV === "production" || process.env.ENABLE_DEMO_SEED !== "true") {
+    return;
+  }
   try {
     let tenantIds: number[] = [];
 

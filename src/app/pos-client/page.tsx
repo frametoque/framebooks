@@ -112,7 +112,7 @@ export default async function PosClientPage({
   }
 
   // Automatic logo fallback for FT demo tenant
-  if (tenantName.toLowerCase().includes("ft demo") || tenantName.toLowerCase().includes("ft")) {
+  if (tenantName.toLowerCase().includes("ft demo")) {
     if (!tenantLogoUrl) {
       tenantLogoUrl = "/logos/ft/logo.png";
     }
