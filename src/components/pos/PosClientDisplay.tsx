@@ -141,6 +141,21 @@ export function PosClientDisplay({
 
   const channelRef = useRef<BroadcastChannel | null>(null);
   const lastBroadcastTimeRef = useRef<number>(0);
+  const lastDisplayActivityRef = useRef<number>(Date.now());
+  const displayActivityStateRef = useRef({
+    isShiftOpen: displayState.isShiftOpen,
+    hasActiveOrder: displayState.cart.length > 0 || Boolean(displayState.payment?.isCompleted),
+  });
+
+  useEffect(() => {
+    displayActivityStateRef.current = {
+      isShiftOpen: displayState.isShiftOpen,
+      hasActiveOrder: displayState.cart.length > 0 || Boolean(displayState.payment?.isCompleted),
+    };
+    if (displayState.cart.length > 0 || displayState.payment?.isCompleted) {
+      lastDisplayActivityRef.current = Date.now();
+    }
+  }, [displayState.isShiftOpen, displayState.cart.length, displayState.payment?.isCompleted]);
 
   // Helper to safely apply incoming state without overwriting active orders with stale data
   const applyIncomingDisplayState = useCallback((incoming: PosClientDisplayState, source: "broadcast" | "storage" | "poll") => {
@@ -228,35 +243,63 @@ export function PosClientDisplay({
       }
     } catch {}
 
-    // Polling fallback every 5s via API for tablets running on different machines/Wi-Fi (skipped when tab hidden)
-    const interval = setInterval(async () => {
-      if (typeof document !== "undefined" && document.hidden) {
-        return;
-      }
-      // If we recently received a broadcast on this machine in the last 8 seconds, don't let slow polling overwrite real-time tab sync
-      if (Date.now() - lastBroadcastTimeRef.current < 8000) {
-        return;
-      }
-      try {
-        const tokenQuery = initialToken ? `&token=${encodeURIComponent(initialToken)}` : "";
-        const res = await fetch(`/api/pos/client-display?tenantId=${displayState.tenantId}&counterId=${displayState.counterId || 1}${tokenQuery}`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data.success && data.state) {
-            applyIncomingDisplayState(data.state, "poll");
+    // Adaptive API polling fallback for standalone tablets on different machines:
+    // - 10s while an order/checkout is active
+    // - 15s while a shift is open and idle
+    // - 30s when shift is closed, or 60s after 5+ minutes of inactivity
+    // - Paused completely when the tab is hidden
+    let isMounted = true;
+    let pollTimeout: NodeJS.Timeout | null = null;
+
+    const getNextPollDelay = () => {
+      const { isShiftOpen, hasActiveOrder } = displayActivityStateRef.current;
+      if (hasActiveOrder) return 10000;
+      if (Date.now() - lastDisplayActivityRef.current > 300000) return 60000;
+      return isShiftOpen ? 15000 : 30000;
+    };
+
+    const pollDisplayState = async () => {
+      if (!isMounted) return;
+      const hidden = typeof document !== "undefined" && document.hidden;
+      const recentlyBroadcast = Date.now() - lastBroadcastTimeRef.current < 8000;
+      if (!hidden && !recentlyBroadcast) {
+        try {
+          const tokenQuery = initialToken ? `&token=${encodeURIComponent(initialToken)}` : "";
+          const res = await fetch(`/api/pos/client-display?tenantId=${displayState.tenantId}&counterId=${displayState.counterId || 1}${tokenQuery}`);
+          if (res.ok) {
+            const data = await res.json();
+            if (data.success && data.state) {
+              applyIncomingDisplayState(data.state, "poll");
+            }
           }
-        }
-      } catch {}
-    }, 5000);
+        } catch {}
+      }
+      if (isMounted) {
+        pollTimeout = setTimeout(pollDisplayState, getNextPollDelay());
+      }
+    };
+
+    pollTimeout = setTimeout(pollDisplayState, getNextPollDelay());
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        lastDisplayActivityRef.current = Date.now();
+        if (pollTimeout) clearTimeout(pollTimeout);
+        void pollDisplayState();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
+      isMounted = false;
       channels.forEach((bc) => {
         try {
           bc.close();
         } catch {}
       });
       window.removeEventListener("storage", handleStorage);
-      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      if (pollTimeout) clearTimeout(pollTimeout);
     };
   }, [displayState.tenantId, displayState.counterId, initialToken, applyIncomingDisplayState]);
 

@@ -294,6 +294,14 @@ export function PosTerminalClient({
   const [syncCompletedNotice, setSyncCompletedNotice] = useState<{ total: number } | null>(null);
 
   const fetchProductsRef = useRef<(silent?: boolean) => Promise<void>>(async () => {});
+  const activeShiftRef = useRef<any | null>(initialShift);
+  const lastActivityRef = useRef<number>(Date.now());
+  const lastVersionCheckRef = useRef<number>(0);
+
+  useEffect(() => {
+    activeShiftRef.current = activeShift;
+    lastActivityRef.current = Date.now();
+  }, [activeShift]);
 
   useEffect(() => {
     let isMounted = true;
@@ -301,6 +309,12 @@ export function PosTerminalClient({
     let cleanupStock = () => {};
     let es: EventSource | null = null;
     let reconnectTimer: NodeJS.Timeout | null = null;
+
+    const markActive = () => {
+      lastActivityRef.current = Date.now();
+    };
+    window.addEventListener("pointerdown", markActive, { passive: true });
+    window.addEventListener("keydown", markActive, { passive: true });
 
     // 1. Local in-tab and cross-tab event listeners (BroadcastChannel + localStorage)
     import("@/lib/pos/product-sync-events").then(
@@ -324,10 +338,11 @@ export function PosTerminalClient({
         // Auto-check for new or modified WooCommerce products on initial POS load
         checkAndSyncRecentProducts();
 
-        // 2. Real-time Server-Sent Events (SSE) with exponential backoff (paused when tab hidden to avoid serverless idle churn)
+        // 2. Real-time Server-Sent Events (SSE) opt-in only (disabled by default on serverless hosts like Vercel)
+        const enablePosSse = process.env.NEXT_PUBLIC_ENABLE_POS_SSE === "true";
         let sseAttempts = 0;
         const connectSSE = () => {
-          if (!isMounted || (typeof document !== "undefined" && document.hidden)) return;
+          if (!enablePosSse || !isMounted || (typeof document !== "undefined" && document.hidden)) return;
           try {
             es = new EventSource("/api/pos/stock-events");
 
@@ -380,9 +395,8 @@ export function PosTerminalClient({
                 es.close();
                 es = null;
               }
-              if (isMounted && !reconnectTimer) {
+              if (enablePosSse && isMounted && !reconnectTimer) {
                 sseAttempts = Math.min(sseAttempts + 1, 5);
-                // Exponential backoff (15s -> 30s -> 60s max) to avoid burning serverless CPU on repeated 15s timeouts
                 const backoffMs = Math.min(60000, 15000 * sseAttempts);
                 reconnectTimer = setTimeout(() => {
                   reconnectTimer = null;
@@ -395,14 +409,18 @@ export function PosTerminalClient({
           }
         };
 
-        connectSSE();
+        if (enablePosSse) {
+          connectSSE();
+        }
       }
     );
 
-    // 3. Lightweight version polling fallback (every 15s when visible) to catch remote stock updates cleanly
+    // 3. Lightweight version check every 45s while visible, shift open, and recently active (5m idle pause)
     let lastKnownVersion = 0;
-    const pollInterval = setInterval(async () => {
-      if (typeof document !== "undefined" && document.hidden) return;
+    const checkStockVersion = async () => {
+      const now = Date.now();
+      if (now - lastVersionCheckRef.current < 10000) return;
+      lastVersionCheckRef.current = now;
       try {
         const res = await fetch("/api/pos/stock-version");
         if (res.ok) {
@@ -415,21 +433,34 @@ export function PosTerminalClient({
           }
         }
       } catch {}
-    }, 15000);
+    };
 
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        fetchProductsRef.current(true);
+    const pollInterval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      if (!activeShiftRef.current) return;
+      if (Date.now() - lastActivityRef.current > 300000) return;
+      void checkStockVersion();
+    }, 45000);
+
+    const handleResumeSync = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      lastActivityRef.current = Date.now();
+      if (activeShiftRef.current) {
+        void checkStockVersion();
       }
     };
-    document.addEventListener("visibilitychange", handleVisibilityChange);
+    document.addEventListener("visibilitychange", handleResumeSync);
+    window.addEventListener("focus", handleResumeSync);
 
     return () => {
       isMounted = false;
       if (es) es.close();
       if (reconnectTimer) clearTimeout(reconnectTimer);
       clearInterval(pollInterval);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("pointerdown", markActive);
+      window.removeEventListener("keydown", markActive);
+      document.removeEventListener("visibilitychange", handleResumeSync);
+      window.removeEventListener("focus", handleResumeSync);
       cleanupSync();
       cleanupStock();
     };
