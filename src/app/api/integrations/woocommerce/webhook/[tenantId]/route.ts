@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import sql from "@/lib/db";
 import { ensureWooCommerceSchema } from "@/lib/woocommerce/db-init";
-import { verifyWooWebhookSignature } from "@/lib/woocommerce/encryption";
+import { decryptWooCredential, verifyWooWebhookSignature } from "@/lib/woocommerce/encryption";
 import {
   processWooOrderWebhook,
   processWooProductWebhook,
@@ -21,9 +21,9 @@ export async function POST(
 
   await ensureWooCommerceSchema();
 
-  // 1. Fetch connection details and webhook secret for this tenant
+  // 1. Fetch connection details and encrypted webhook secret for this tenant
   const connRows = await sql`
-    SELECT store_url, webhook_secret, status
+    SELECT store_url, webhook_secret, webhook_secret_enc, status
     FROM woocommerce_connections
     WHERE tenant_id = ${tenantId}
     LIMIT 1
@@ -36,7 +36,14 @@ export async function POST(
     );
   }
 
-  const { webhook_secret: webhookSecret } = connRows[0];
+  let webhookSecret = connRows[0].webhook_secret || "";
+  if (connRows[0].webhook_secret_enc) {
+    try {
+      webhookSecret = decryptWooCredential(connRows[0].webhook_secret_enc, tenantId);
+    } catch {
+      // fallback to legacy column during migration
+    }
+  }
 
   // 2. Read headers
   const topic = request.headers.get("x-wc-webhook-topic") || "";

@@ -326,11 +326,21 @@ export async function saveWooConnectionAction(data: {
   const encryptedKey = encryptWooCredential(cleanKey, tenantId);
   const encryptedSecret = encryptWooCredential(cleanSecret, tenantId);
 
-  // Generate or preserve webhook secret
+  // Generate or preserve encrypted webhook secret
   const existingConn = await sql`
-    SELECT webhook_secret, sync_settings FROM woocommerce_connections WHERE tenant_id = ${tenantId} LIMIT 1
+    SELECT webhook_secret, webhook_secret_enc, sync_settings FROM woocommerce_connections WHERE tenant_id = ${tenantId} LIMIT 1
   `;
-  const webhookSecret = existingConn[0]?.webhook_secret || generateTenantWebhookSecret();
+  let webhookSecret = existingConn[0]?.webhook_secret || "";
+  if (existingConn[0]?.webhook_secret_enc) {
+    try {
+      const { decryptWooCredential } = await import("@/lib/woocommerce/encryption");
+      webhookSecret = decryptWooCredential(existingConn[0].webhook_secret_enc, tenantId);
+    } catch {}
+  }
+  if (!webhookSecret) {
+    webhookSecret = generateTenantWebhookSecret();
+  }
+  const encryptedWebhookSecret = encryptWooCredential(webhookSecret, tenantId);
 
   const finalSettings = {
     ...DEFAULT_SYNC_SETTINGS,
@@ -342,10 +352,10 @@ export async function saveWooConnectionAction(data: {
     await sql`
       INSERT INTO woocommerce_connections (
         tenant_id, store_url, encrypted_key, encrypted_secret, key_version,
-        webhook_secret, status, created_by, sync_settings, updated_at
+        webhook_secret, webhook_secret_enc, status, created_by, sync_settings, updated_at
       ) VALUES (
         ${tenantId}, ${norm.normalized}, ${encryptedKey}, ${encryptedSecret}, 'v1',
-        ${webhookSecret}, 'connected', ${userId}, ${JSON.stringify(finalSettings)}::jsonb, NOW()
+        ${webhookSecret}, ${encryptedWebhookSecret}, 'connected', ${userId}, ${JSON.stringify(finalSettings)}::jsonb, NOW()
       )
       ON CONFLICT (tenant_id) DO UPDATE SET
         store_url = EXCLUDED.store_url,
@@ -353,6 +363,7 @@ export async function saveWooConnectionAction(data: {
         encrypted_secret = EXCLUDED.encrypted_secret,
         key_version = 'v1',
         webhook_secret = EXCLUDED.webhook_secret,
+        webhook_secret_enc = EXCLUDED.webhook_secret_enc,
         status = 'connected',
         sync_settings = EXCLUDED.sync_settings,
         updated_at = NOW()

@@ -1,9 +1,10 @@
+import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import sql from "@/lib/db";
 import { sendAppLockOtpEmail } from "@/lib/email";
 import { generateOtp, createOtpChallenge, maskEmail } from "@/lib/security/otp";
-import { checkRateLimit } from "@/lib/security/rate-limit";
+import { checkRateLimit, extractClientIp } from "@/lib/security/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,18 @@ export async function POST(req: Request) {
 
     const otp = generateOtp();
     const challengeCookieValue = createOtpChallenge(String(userId), otp, userEmail);
+    const challengeId = crypto.randomUUID();
+    const codeHash = crypto.createHash("sha256").update(`${userId}:${otp}`).digest("hex");
+
+    await sql`
+      UPDATE otp_challenges SET used_at = NOW()
+      WHERE user_id = ${String(userId)} AND used_at IS NULL
+    `.catch(() => {});
+
+    await sql`
+      INSERT INTO otp_challenges (id, user_id, code_hash, attempts, max_attempts, expires_at)
+      VALUES (${challengeId}, ${String(userId)}, ${codeHash}, 0, 5, NOW() + INTERVAL '10 minutes')
+    `.catch(() => {});
 
     const firstName = user?.name ? user.name.split(" ")[0] : undefined;
 
@@ -55,13 +68,20 @@ export async function POST(req: Request) {
       message: `A 6-digit verification code was sent to ${maskEmail(userEmail)}.`,
     });
 
-    // Set signed HTTP-only cookie with 10-minute expiry
+    // Set signed HTTP-only cookies with 10-minute expiry
     response.cookies.set("fb_applock_otp_challenge", challengeCookieValue, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      maxAge: 600, // 10 minutes
+      maxAge: 600,
+    });
+    response.cookies.set("fb_applock_otp_id", challengeId, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 600,
     });
 
     return response;

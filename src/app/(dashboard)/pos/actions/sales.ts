@@ -301,9 +301,14 @@ export async function checkoutPosOrderAction(payload: CheckoutPayload, shiftId?:
       clientId = clientRows[0].id;
     } else {
       clientId = 'C-POS-' + Date.now();
+      const { encryptField, blindIndex } = await import("@/lib/security/crypto");
+      const cPhoneEnc = customerPhone
+        ? encryptField(customerPhone, { tenantId, table: "clients", column: "phone", recordId: clientId })
+        : null;
+      const cPhoneBidx = customerPhone ? blindIndex(customerPhone, tenantId) : null;
       await sql`
-        INSERT INTO clients (id, full_name, phone, active, tenant_id)
-        VALUES (${clientId}, ${customerName}, ${customerPhone}, true, ${tenantId})
+        INSERT INTO clients (id, full_name, phone, phone_enc, phone_bidx, active, tenant_id)
+        VALUES (${clientId}, ${customerName}, ${customerPhone}, ${cPhoneEnc}, ${cPhoneBidx}, true, ${tenantId})
       `;
     }
 

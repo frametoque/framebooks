@@ -3,6 +3,7 @@
 import sql from "@/lib/db";
 import { requirePosPermission } from "@/app/(dashboard)/user/actions/rbac";
 import { logSystemAction } from "@/lib/logger";
+import { blindIndex, decryptField, encryptField } from "@/lib/security/crypto";
 
 export interface PosClient {
   id: string;
@@ -78,13 +79,17 @@ export async function findPosClientByPhoneAction(phone: string): Promise<{ succe
   }
 
   try {
+    const bidxRaw = blindIndex(rawPhone, tenantId);
+    const bidxDigits = digitsOnly.length >= 7 ? blindIndex(digitsOnly, tenantId) : null;
     const rows = await sql`
-      SELECT id, full_name, phone, email, company
+      SELECT id, full_name, phone, phone_enc, email, email_enc, company
       FROM clients
       WHERE tenant_id = ${tenantId}
         AND (active = true OR active IS NULL)
         AND (
-          phone = ${rawPhone}
+          phone_bidx = ${bidxRaw}
+          ${bidxDigits ? sql`OR phone_bidx = ${bidxDigits}` : sql``}
+          OR phone = ${rawPhone}
           ${digitsOnly.length >= 7 ? sql`OR REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g') LIKE ${'%' + digitsOnly}` : sql``}
         )
       ORDER BY id DESC
@@ -96,13 +101,26 @@ export async function findPosClientByPhoneAction(phone: string): Promise<{ succe
     }
 
     const r = rows[0];
+    let decryptedPhone = r.phone || rawPhone;
+    if (r.phone_enc) {
+      try {
+        decryptedPhone = decryptField(r.phone_enc, { tenantId, table: "clients", column: "phone", recordId: r.id });
+      } catch {}
+    }
+    let decryptedEmail = r.email || null;
+    if (r.email_enc) {
+      try {
+        decryptedEmail = decryptField(r.email_enc, { tenantId, table: "clients", column: "email", recordId: r.id });
+      } catch {}
+    }
+
     return {
       success: true,
       client: {
         id: r.id,
         name: r.full_name || "Unknown",
-        phone: r.phone || rawPhone,
-        email: r.email || null,
+        phone: decryptedPhone,
+        email: decryptedEmail,
         company: r.company || null,
       },
     };
@@ -150,13 +168,15 @@ export async function savePosClientAction(data: {
   }
 
   try {
+    const phoneBidx = phone ? blindIndex(phone, tenantId) : null;
     // 1. Look for existing match
     const existing = await sql`
-      SELECT id, full_name, phone, email, company
+      SELECT id, full_name, phone, phone_enc, email, email_enc, company
       FROM clients
       WHERE tenant_id = ${tenantId}
         AND (
           LOWER(full_name) = LOWER(${finalName})
+          OR (${phoneBidx || null}::text IS NOT NULL AND phone_bidx = ${phoneBidx})
           OR (${phone || null}::text IS NOT NULL AND phone = ${phone})
         )
       LIMIT 1
@@ -165,10 +185,14 @@ export async function savePosClientAction(data: {
     if (existing.length > 0) {
       const match = existing[0];
       // Update phone if newly provided
-      if (phone && !match.phone) {
+      if (phone && !match.phone_enc) {
+        const phoneEnc = encryptField(phone, { tenantId, table: "clients", column: "phone", recordId: match.id });
         await sql`
           UPDATE clients
-          SET phone = ${phone}, updated_at = NOW()
+          SET phone = COALESCE(phone, ${phone}),
+              phone_enc = ${phoneEnc},
+              phone_bidx = ${phoneBidx},
+              updated_at = NOW()
           WHERE id = ${match.id} AND tenant_id = ${tenantId}
         `;
       }
@@ -184,13 +208,17 @@ export async function savePosClientAction(data: {
       };
     }
 
-    // 2. Insert new client
+    // 2. Insert new client with encrypted contact fields
     const clientId = 'C-POS-' + Date.now();
+    const phoneEnc = phone ? encryptField(phone, { tenantId, table: "clients", column: "phone", recordId: clientId }) : null;
+    const emailEnc = email ? encryptField(email, { tenantId, table: "clients", column: "email", recordId: clientId }) : null;
+    const emailBidx = email ? blindIndex(email.toLowerCase(), tenantId) : null;
+
     await sql`
       INSERT INTO clients (
-        id, full_name, phone, email, active, tenant_id, created_at, updated_at
+        id, full_name, phone, phone_enc, phone_bidx, email, email_enc, email_bidx, active, tenant_id, created_at, updated_at
       ) VALUES (
-        ${clientId}, ${finalName}, ${phone}, ${email}, true, ${tenantId}, NOW(), NOW()
+        ${clientId}, ${finalName}, ${phone}, ${phoneEnc}, ${phoneBidx}, ${email}, ${emailEnc}, ${emailBidx}, true, ${tenantId}, NOW(), NOW()
       )
     `;
 
