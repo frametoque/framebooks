@@ -80,8 +80,10 @@ export async function proxy(req: NextRequest) {
     }
   }
 
-  // User dashboard, clean routes, and POS routes: protected by user session (next-auth)
+  // User dashboard, onboarding, clean routes, and POS routes: protected by user session (next-auth)
   const isUserRoute =
+    pathname === "/onboarding" ||
+    pathname.startsWith("/onboarding/") ||
     pathname.startsWith("/user") ||
     pathname === "/dashboard" ||
     pathname.startsWith("/dashboard/") ||
@@ -121,7 +123,7 @@ export async function proxy(req: NextRequest) {
 
     if (!userSession) {
       const loginUrl = new URL("/login", req.url);
-      loginUrl.searchParams.set("callbackUrl", pathname);
+      loginUrl.searchParams.set("callbackUrl", `${pathname}${req.nextUrl.search}`);
       return NextResponse.redirect(loginUrl);
     }
   }
@@ -137,6 +139,8 @@ export default proxy;
 
 export const config = {
   matcher: [
+    "/onboarding",
+    "/onboarding/:path*",
     "/user/:path*",
     "/admin",
     "/admin/:path*",

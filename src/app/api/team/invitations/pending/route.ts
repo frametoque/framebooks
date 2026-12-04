@@ -19,8 +19,8 @@ export async function GET() {
     const pending = await sql`
       SELECT ti.id, ti.tenant_id, t.name as tenant_name, ti.created_at
       FROM team_invitations ti
-      JOIN tenants t ON ti.tenant_id::integer = t.id
-      WHERE ti.email = ${userEmail} AND ti.status = 'pending'
+      JOIN tenants t ON TRIM(ti.tenant_id::text) = t.id::text
+      WHERE LOWER(TRIM(ti.email)) = LOWER(${userEmail.trim()}) AND ti.status = 'pending'
       ORDER BY ti.created_at DESC
     `;
 

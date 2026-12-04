@@ -45,7 +45,7 @@ export async function POST(req: Request) {
     // 2. Check if an invitation already exists
     const existingInvite = await sql`
       SELECT id, status FROM team_invitations 
-      WHERE email = ${email} AND tenant_id = ${tenantId}
+      WHERE LOWER(TRIM(email)) = ${email} AND tenant_id::text = ${String(tenantId)}
     `;
 
     if (existingInvite && existingInvite.length > 0) {
@@ -64,7 +64,7 @@ export async function POST(req: Request) {
       // 3. Create new invitation
       await sql`
         INSERT INTO team_invitations (tenant_id, email, status, role) 
-        VALUES (${tenantId}, ${email}, 'pending', ${inviteRole})
+        VALUES (${String(tenantId)}, ${email}, 'pending', ${inviteRole})
       `;
     }
 

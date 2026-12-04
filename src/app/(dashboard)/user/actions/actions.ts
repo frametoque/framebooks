@@ -100,7 +100,7 @@ export async function getDashboardData(startDate?: string, endDate?: string) {
 
   const { role } = await getUserContext();
   if (role && (role.toLowerCase() === 'cashier' || await isCashierOnlyUser(role, Number(tenantId)))) {
-    return null;
+    return { _redirectTo: "/pos" } as any;
   }
 
   return await _getDashboardData(tenantId, start, end);

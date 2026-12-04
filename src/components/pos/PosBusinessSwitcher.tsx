@@ -116,7 +116,9 @@ export function PosBusinessSwitcher({
       const res = await respondToTeamInvitation(invitationId, action);
       if (res.success) {
         if (action === "accept") {
-          window.location.reload();
+          invalidateClientTenantInfo();
+          const redirectTarget = (res as any).redirectTo || ((res as any).isCashierOnly ? "/pos" : "/dashboard");
+          window.location.href = redirectTarget;
         } else {
           setGeneralMessage({ type: "success", text: "Invitation declined successfully" });
           setRespondingId(null);

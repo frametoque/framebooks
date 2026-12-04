@@ -126,7 +126,7 @@ export const authOptions: NextAuthOptions = {
       }
       return session;
     },
-    async jwt({ token, user, account, profile }) {
+    async jwt({ token, user, account, profile, trigger }) {
       if (account?.provider) {
         token.authProvider = account.provider;
       }
@@ -156,8 +156,8 @@ export const authOptions: NextAuthOptions = {
         if ((profile as any).email) token.email = (profile as any).email.trim().toLowerCase();
       }
 
-      // Populate tenantId and dbId on the token if missing (e.g. initial OAuth login)
-      if (!token.isAdminAccount && token.email && (token.tenantId === undefined || token.dbId === undefined)) {
+      // Populate or refresh tenantId, role, and dbId when missing or on explicit session update
+      if (!token.isAdminAccount && token.email && (trigger === "update" || !token.tenantId || token.dbId === undefined)) {
         try {
           const dbUser = await sql`
             SELECT id, tenant_id, role, system_role, is_banned, full_name, avatar_url 

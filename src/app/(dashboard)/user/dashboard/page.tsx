@@ -75,9 +75,17 @@ export default function DashboardPage() {
     return () => { cancelled = true; };
   }, [startDate, endDate]);
 
+  if (!loading && data?._redirectTo) {
+    if (typeof window !== "undefined") {
+      window.location.href = data._redirectTo;
+    }
+    return null;
+  }
+
   if (!loading && !data) {
     if (typeof window !== "undefined") {
-      window.location.href = "/onboarding";
+      const isCashier = tenantInfo?.is_cashier_only || tenantInfo?.userRole?.toLowerCase() === "cashier";
+      window.location.href = isCashier ? "/pos" : "/onboarding";
     }
     return null;
   }
@@ -199,7 +207,9 @@ export default function DashboardPage() {
             title: "Success",
             message: "Invitation accepted! You are now part of the new team.",
             type: "success",
-            onDismiss: () => window.location.reload()
+            onDismiss: () => {
+              window.location.href = data.redirectTo || "/dashboard";
+            }
           });
         } else {
           setPendingInvitations(prev => prev.filter(i => i.id !== invitationId));

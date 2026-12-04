@@ -14,6 +14,15 @@ export default function CustomLogin() {
   const [errorMsg, setErrorMsg] = useState("");
   const [loadingProvider, setLoadingProvider] = useState<string | null>(null);
 
+  const rawCallbackUrl = searchParams.get("callbackUrl");
+  const safeCallbackUrl =
+    rawCallbackUrl &&
+    rawCallbackUrl.startsWith("/") &&
+    !rawCallbackUrl.startsWith("//") &&
+    !rawCallbackUrl.startsWith("/login")
+      ? rawCallbackUrl
+      : null;
+
   useEffect(() => {
     const error = searchParams.get("error");
     if (error) setErrorMsg(decodeURIComponent(error));
@@ -25,23 +34,34 @@ export default function CustomLogin() {
         try {
           const response = await fetch("/api/auth/check-role");
           const data = await response.json();
-          const redirectPath = data.isNewUser ? "/onboarding" : "/dashboard";
-          router.replace(redirectPath);
+          if (safeCallbackUrl && safeCallbackUrl.startsWith("/onboarding")) {
+            router.replace(safeCallbackUrl);
+            return;
+          }
+          if (data.isNewUser) {
+            router.replace("/onboarding");
+            return;
+          }
+          if (data.isCashierOnly) {
+            router.replace("/pos");
+            return;
+          }
+          router.replace(safeCallbackUrl || "/dashboard");
         } catch (err: any) {
           if (err.name === 'TypeError' || err.message === 'Failed to fetch') return;
-          router.replace("/onboarding");
+          router.replace(safeCallbackUrl || "/onboarding");
         }
       };
       checkAndRedirect();
     }
-  }, [status, router]);
+  }, [status, router, safeCallbackUrl]);
 
   async function handleSocialSignIn() {
     if (loadingProvider) return;
     setLoadingProvider("google");
     setErrorMsg("");
     try {
-      await signIn("google", { callbackUrl: "/onboarding" });
+      await signIn("google", { callbackUrl: safeCallbackUrl || "/onboarding" });
     } catch (err: any) {
       console.error("SignIn Error:", err);
       setErrorMsg("Failed to sign in with Google.");

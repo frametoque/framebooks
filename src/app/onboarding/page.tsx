@@ -40,10 +40,11 @@ import {
 import { plans as staticPlans } from "@/data/landing/content";
 import { motion, AnimatePresence } from "framer-motion";
 import { useSession } from 'next-auth/react';
+import { invalidateClientTenantInfo } from "@/lib/tenant/clientTenantInfo";
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const { data: session, update } = useSession();
+  const { data: session, status, update } = useSession();
   const user = session?.user;
   const [step, setStep] = useState(1);
   const [businessName, setBusinessName] = useState("");
@@ -55,7 +56,7 @@ export default function OnboardingPage() {
   const [errorMsg, setErrorMsg] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [checkingInvite, setCheckingInvite] = useState(true);
-  const [pendingInvite, setPendingInvite] = useState<{ id: number; tenantName: string } | null>(null);
+  const [pendingInvite, setPendingInvite] = useState<{ id: number; tenantName: string; role?: string } | null>(null);
   const [responding, setResponding] = useState(false);
 
   // Dynamic plans & coupon state
@@ -91,13 +92,56 @@ export default function OnboardingPage() {
   }, []);
 
   useEffect(() => {
+    if (status === "loading") return;
+
+    if (status === "unauthenticated") {
+      const currentPath = typeof window !== "undefined"
+        ? `${window.location.pathname}${window.location.search}`
+        : "/onboarding";
+      router.replace(`/login?callbackUrl=${encodeURIComponent(currentPath)}`);
+      return;
+    }
+
+    let cancelled = false;
     async function checkInitialStatus() {
       try {
-        // 1. Check existing tenant status
+        const isCreateMode = typeof window !== 'undefined' &&
+          (new URLSearchParams(window.location.search).get('create') === 'true' ||
+            new URLSearchParams(window.location.search).get('mode') === 'create');
+
+        // 1. Check invitations & active workspace first
+        const res = await fetch('/api/onboarding/check-invitations');
+        if (res.status === 401) {
+          const currentPath = typeof window !== "undefined"
+            ? `${window.location.pathname}${window.location.search}`
+            : "/onboarding";
+          router.replace(`/login?callbackUrl=${encodeURIComponent(currentPath)}`);
+          return;
+        }
+
+        const data = await res.json().catch(() => null);
+        if (cancelled) return;
+
+        if (data && !isCreateMode) {
+          if (data.hasInvitation && data.invite) {
+            setPendingInvite(data.invite);
+            setStep(0); // Step 0: Invitation
+            setCheckingInvite(false);
+            return;
+          }
+          if (data.redirect && !data.isPendingPayment) {
+            window.location.href = data.redirect;
+            return;
+          }
+        }
+
+        // 2. Check existing owned tenant status (for pending payment or create-mode duplicate guard)
         const statusRes = await getOnboardingStatusAction();
+        if (cancelled) return;
+
         if (statusRes?.success && statusRes.hasTenant) {
           if (statusRes.isApproved) {
-            router.push("/dashboard");
+            window.location.href = data?.redirect || "/dashboard";
             return;
           }
           if (statusRes.needsPayment) {
@@ -109,30 +153,16 @@ export default function OnboardingPage() {
             return;
           }
         }
-
-        // 2. Check for invitations
-        const isCreateMode = typeof window !== 'undefined' &&
-          (new URLSearchParams(window.location.search).get('create') === 'true' ||
-            new URLSearchParams(window.location.search).get('mode') === 'create');
-
-        const res = await fetch('/api/onboarding/check-invitations');
-        const data = await res.json();
-        if (data.redirect && !data.isPendingPayment) {
-          router.push(data.redirect);
-          return;
-        } else if (data.hasInvitation && data.invite) {
-          if (!isCreateMode) {
-            setPendingInvite(data.invite);
-            setStep(0); // Step 0: Invitation
-          }
-        }
       } catch (e) {
         console.error("Initial onboarding check failed", e);
       }
-      setCheckingInvite(false);
+      if (!cancelled) {
+        setCheckingInvite(false);
+      }
     }
     checkInitialStatus();
-  }, [router]);
+    return () => { cancelled = true; };
+  }, [router, status]);
 
   const handleRespondInvite = async (action: 'accept' | 'decline') => {
     if (!pendingInvite) return;
@@ -144,17 +174,24 @@ export default function OnboardingPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ inviteId: pendingInvite.id, action })
       });
-      const data = await res.json();
-      if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data) {
         if (action === 'accept' && data.redirect) {
+          invalidateClientTenantInfo();
           await update();
-          router.push(data.redirect);
+          window.location.href = data.redirect;
+          return;
         } else if (action === 'decline') {
+          if (data.redirect) {
+            invalidateClientTenantInfo();
+            window.location.href = data.redirect;
+            return;
+          }
           setPendingInvite(null);
           setStep(1); // Proceed to normal onboarding
         }
       } else {
-        setErrorMsg("Failed to process invitation.");
+        setErrorMsg(data?.error || "Failed to process invitation.");
       }
     } catch (e) {
       console.error(e);
@@ -1253,7 +1290,8 @@ export default function OnboardingPage() {
                     </span>
                   </h1>
                   <p className="text-gray-600 text-sm mb-8 leading-relaxed">
-                    You have been invited to join the team for <strong className="text-[#082830]">{pendingInvite.tenantName}</strong>.
+                    You have been invited to join the team for <strong className="text-[#082830]">{pendingInvite.tenantName}</strong>
+                    {pendingInvite.role ? <> as <strong className="text-[#082830]">{pendingInvite.role}</strong></> : null}.
                     Would you like to accept this invitation or decline and create your own business profile?
                   </p>
 

@@ -1025,9 +1025,15 @@ export async function respondToTeamInvitation(invitationId: number, action: 'acc
         SET tenant_id = ${tenantId}, role = ${role} 
         WHERE LOWER(email) = ${email}
       `;
+      const isCashierOnly = await isCashierOnlyUser(role, tenantId);
       await logSystemAction(`Accepted invitation ${invitationId} and switched to tenant ID ${tenantId}`);
       revalidatePath("/", "layout");
-      return { success: true, message: "Invitation accepted. Switched to workspace." };
+      return {
+        success: true,
+        message: "Invitation accepted. Switched to workspace.",
+        isCashierOnly,
+        redirectTo: isCashierOnly ? "/pos" : "/dashboard",
+      };
     } else {
       await sql`UPDATE team_invitations SET status = 'declined' WHERE id = ${invitationId}`;
       await logSystemAction(`Declined invitation ${invitationId} for tenant ID ${tenantId}`);
