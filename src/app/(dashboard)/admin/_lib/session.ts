@@ -63,21 +63,29 @@ function getSecret(): string {
   return secret;
 }
 
+export interface AdminPendingGoogleLoginPayload {
+  callbackUrl: string;
+  nonce: string;
+  purpose: "admin_google_login";
+  iat: number;
+  exp: number;
+}
+
+function normalizeAdminCallbackUrl(rawCallback?: string): string {
+  const rawCb = rawCallback || "/admin";
+  return !rawCb ||
+    rawCb.includes("/admin/login") ||
+    !rawCb.startsWith("/admin") ||
+    rawCb.startsWith("//")
+    ? "/admin"
+    : rawCb;
+}
+
 export interface AdminTokenPayload {
   id: number;
   email: string;
   systemRole: string;
   purpose?: string;
-  iat: number;
-  exp: number;
-}
-
-export interface AdminPending2faPayload {
-  id: number;
-  email: string;
-  systemRole: string;
-  callbackUrl: string;
-  purpose: "admin_2fa";
   iat: number;
   exp: number;
 }
@@ -143,46 +151,35 @@ export function createAdminToken(user: { id: number; email: string; systemRole: 
  */
 export function verifyAdminToken(token: string): AdminTokenPayload | null {
   const data = verifySignedPayload<AdminTokenPayload>(token);
-  if (!data || data.purpose === "admin_2fa" || !data.id) {
+  if (!data || data.purpose === "admin_2fa" || data.purpose === "admin_google_login" || !data.id) {
     return null;
   }
   return data;
 }
 
 /**
- * Creates a short-lived signed token representing Factor 1 completion awaiting Google 2FA.
+ * Creates a short-lived signed token authorizing Google OAuth admin sign-in.
  */
-export function createAdmin2faPendingToken(user: {
-  id: number;
-  email: string;
-  systemRole: string;
-  callbackUrl?: string;
-}): string {
+export function createAdminGooglePendingToken(callbackUrl?: string): string {
   const iat = Math.floor(Date.now() / 1000);
   const exp = iat + ADMIN_2FA_MAX_AGE_SECONDS;
-  const rawCb = user.callbackUrl || "/admin";
-  const safeCb =
-    !rawCb || rawCb.includes("/admin/login") || !rawCb.startsWith("/admin") || rawCb.startsWith("//")
-      ? "/admin"
-      : rawCb;
-
   return signPayload({
-    id: user.id,
-    email: user.email.trim().toLowerCase(),
-    systemRole: user.systemRole,
-    callbackUrl: safeCb,
-    purpose: "admin_2fa",
+    callbackUrl: normalizeAdminCallbackUrl(callbackUrl),
+    nonce: crypto.randomBytes(16).toString("hex"),
+    purpose: "admin_google_login",
     iat,
     exp,
   });
 }
 
 /**
- * Verifies a pending 2FA token created after Factor 1 credential verification.
+ * Verifies a pending Google OAuth admin sign-in token.
  */
-export function verifyAdmin2faPendingToken(token: string): AdminPending2faPayload | null {
-  const data = verifySignedPayload<AdminPending2faPayload>(token);
-  if (!data || data.purpose !== "admin_2fa" || !data.id || !data.email) {
+export function verifyAdminGooglePendingToken(
+  token: string
+): AdminPendingGoogleLoginPayload | null {
+  const data = verifySignedPayload<AdminPendingGoogleLoginPayload>(token);
+  if (!data || data.purpose !== "admin_google_login" || !data.nonce) {
     return null;
   }
   return data;

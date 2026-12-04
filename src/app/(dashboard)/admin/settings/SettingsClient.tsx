@@ -3,12 +3,46 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Loader2, AlertTriangle, Search, X, Building2, ChevronDown } from "lucide-react";
-import { savePlatformSettings, getTenantsForAllowlist } from "./actions";
+import {
+  CheckCircle2,
+  Loader2,
+  AlertTriangle,
+  Search,
+  X,
+  Building2,
+  ChevronDown,
+  Plus,
+  Pencil,
+  Trash2,
+  Check,
+} from "lucide-react";
+import {
+  savePlatformSettings,
+  getTenantsForAllowlist,
+  addAdminAllowedEmail,
+  updateAdminAllowedEmail,
+  removeAdminAllowedEmail,
+} from "./actions";
+import type { AdminAllowedEmailRecord } from "@/app/(dashboard)/admin/_lib/allowed-emails-validation";
+import { ConfirmModal } from "@/app/(dashboard)/admin/_components/ConfirmModal";
 
 type Tenant = { id: string; name: string; plan: string; ownerEmail: string };
 
-export function SettingsClient({ initialSettings }: { initialSettings: Record<string, any> }) {
+const ADMIN_ROLE_LABELS: Record<string, string> = {
+  super_admin: "Super Admin",
+  admin: "Admin",
+  support: "Support",
+};
+
+export function SettingsClient({
+  initialSettings,
+  initialAllowedEmails = [],
+  currentAdminEmail = "",
+}: {
+  initialSettings: Record<string, any>;
+  initialAllowedEmails?: AdminAllowedEmailRecord[];
+  currentAdminEmail?: string;
+}) {
   const router = useRouter();
   const [settings, setSettings] = useState(initialSettings);
   const [submitting, setSubmitting] = useState(false);
@@ -21,6 +55,105 @@ export function SettingsClient({ initialSettings }: { initialSettings: Record<st
   const [allowlistSearch, setAllowlistSearch] = useState("");
   const [allowlistOpen, setAllowlistOpen] = useState(false);
   const allowlistRef = useRef<HTMLDivElement>(null);
+
+  // Approved admin emails state
+  const [allowedEmails, setAllowedEmails] = useState<AdminAllowedEmailRecord[]>(initialAllowedEmails);
+  const [newAdminEmail, setNewAdminEmail] = useState("");
+  const [newAdminRole, setNewAdminRole] = useState("super_admin");
+  const [newAdminNote, setNewAdminNote] = useState("");
+  const [addingEmail, setAddingEmail] = useState(false);
+  const [emailStatusMsg, setEmailStatusMsg] = useState("");
+  const [emailErrorMsg, setEmailErrorMsg] = useState("");
+
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editEmailValue, setEditEmailValue] = useState("");
+  const [editRoleValue, setEditRoleValue] = useState("super_admin");
+  const [editNoteValue, setEditNoteValue] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const [removeTarget, setRemoveTarget] = useState<AdminAllowedEmailRecord | null>(null);
+
+  const normalizedCurrentAdminEmail = currentAdminEmail.trim().toLowerCase();
+
+  const showEmailSuccess = (msg: string) => {
+    setEmailErrorMsg("");
+    setEmailStatusMsg(msg);
+    setTimeout(() => setEmailStatusMsg(""), 3000);
+  };
+
+  const handleAddAllowedEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newAdminEmail.trim()) return;
+    setAddingEmail(true);
+    setEmailErrorMsg("");
+    try {
+      const updated = await addAdminAllowedEmail({
+        email: newAdminEmail,
+        role: newAdminRole,
+        note: newAdminNote,
+      });
+      setAllowedEmails(updated);
+      setNewAdminEmail("");
+      setNewAdminRole("super_admin");
+      setNewAdminNote("");
+      showEmailSuccess("Approved admin email added");
+      router.refresh();
+    } catch (err: any) {
+      setEmailErrorMsg(err?.message || "Failed to add approved email.");
+    } finally {
+      setAddingEmail(false);
+    }
+  };
+
+  const startEditAllowedEmail = (item: AdminAllowedEmailRecord) => {
+    setEmailErrorMsg("");
+    setEditingId(item.id);
+    setEditEmailValue(item.email);
+    setEditRoleValue(item.role || "super_admin");
+    setEditNoteValue(item.note || "");
+  };
+
+  const cancelEditAllowedEmail = () => {
+    setEditingId(null);
+    setEditEmailValue("");
+    setEditRoleValue("super_admin");
+    setEditNoteValue("");
+  };
+
+  const handleSaveEditAllowedEmail = async (id: number) => {
+    if (!editEmailValue.trim()) return;
+    setSavingEdit(true);
+    setEmailErrorMsg("");
+    try {
+      const updated = await updateAdminAllowedEmail({
+        id,
+        email: editEmailValue,
+        role: editRoleValue,
+        note: editNoteValue,
+      });
+      setAllowedEmails(updated);
+      cancelEditAllowedEmail();
+      showEmailSuccess("Approved admin email updated");
+      router.refresh();
+    } catch (err: any) {
+      setEmailErrorMsg(err?.message || "Failed to update approved email.");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleConfirmRemoveAllowedEmail = async () => {
+    if (!removeTarget) return;
+    setEmailErrorMsg("");
+    try {
+      const updated = await removeAdminAllowedEmail(removeTarget.id);
+      setAllowedEmails(updated);
+      showEmailSuccess(`Removed ${removeTarget.email}`);
+      router.refresh();
+    } catch (err: any) {
+      setEmailErrorMsg(err?.message || "Failed to remove approved email.");
+    }
+  };
 
   const allowedTenants: string[] = Array.isArray(settings.maintenance_allowed_tenants)
     ? settings.maintenance_allowed_tenants
@@ -86,7 +219,8 @@ export function SettingsClient({ initialSettings }: { initialSettings: Record<st
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 max-w-4xl">
+    <div className="space-y-6 max-w-4xl">
+      <form onSubmit={handleSubmit} className="space-y-6">
       {savedSuccess && (
         <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-sm font-semibold flex items-center gap-2 animate-in fade-in duration-200">
           <CheckCircle2 className="w-5 h-5 shrink-0" />
@@ -369,6 +503,229 @@ export function SettingsClient({ initialSettings }: { initialSettings: Record<st
           <span>{submitting ? "Saving..." : "Save settings"}</span>
         </button>
       </div>
-    </form>
+      </form>
+
+      {/* Approved Admin Emails for Google Login */}
+      <div className="bg-card border border-border rounded-3xl p-6 sm:p-7 shadow-xs space-y-5">
+        <div className="flex items-center justify-between gap-4">
+          <h3 className="text-base font-bold text-foreground">
+            Approved Admin Emails (Google Login)
+          </h3>
+          <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-muted text-muted-foreground border border-border shrink-0">
+            {allowedEmails.length} {allowedEmails.length === 1 ? "email" : "emails"}
+          </span>
+        </div>
+
+        {emailStatusMsg && (
+          <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs sm:text-sm font-semibold flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{emailStatusMsg}</span>
+          </div>
+        )}
+
+        {emailErrorMsg && (
+          <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-400 text-xs sm:text-sm font-semibold">
+            {emailErrorMsg}
+          </div>
+        )}
+
+        {/* Approved Emails List */}
+        <div className="space-y-2.5">
+          {allowedEmails.map((item) => {
+            const isEditing = editingId === item.id;
+            const isSelf = item.email === normalizedCurrentAdminEmail;
+            const isOnlyOne = allowedEmails.length <= 1;
+
+            if (isEditing) {
+              return (
+                <div
+                  key={item.id}
+                  className="p-4 rounded-2xl bg-muted/40 border border-brand-500/40 space-y-3"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                    <div className="sm:col-span-5">
+                      <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                        Google Email *
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={editEmailValue}
+                        onChange={(e) => setEditEmailValue(e.target.value)}
+                        className="w-full px-3 py-2 bg-background border border-border rounded-xl text-xs sm:text-sm text-foreground outline-none focus:border-brand-500"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                        Role
+                      </label>
+                      <select
+                        value={editRoleValue}
+                        onChange={(e) => setEditRoleValue(e.target.value)}
+                        disabled={isSelf}
+                        title={isSelf ? "Cannot change role of your active session" : undefined}
+                        className="w-full px-3 py-2 bg-background border border-border rounded-xl text-xs sm:text-sm font-medium text-foreground outline-none focus:border-brand-500 disabled:opacity-60 cursor-pointer"
+                      >
+                        <option value="super_admin">Super Admin</option>
+                        <option value="admin">Admin</option>
+                        <option value="support">Support</option>
+                      </select>
+                    </div>
+                    <div className="sm:col-span-4">
+                      <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                        Note
+                      </label>
+                      <input
+                        type="text"
+                        value={editNoteValue}
+                        onChange={(e) => setEditNoteValue(e.target.value)}
+                        placeholder="Optional label"
+                        className="w-full px-3 py-2 bg-background border border-border rounded-xl text-xs sm:text-sm text-foreground outline-none focus:border-brand-500"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={cancelEditAllowedEmail}
+                      disabled={savingEdit}
+                      className="px-3.5 py-1.5 rounded-full text-xs font-semibold hover:bg-muted transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveEditAllowedEmail(item.id)}
+                      disabled={savingEdit || !editEmailValue.trim()}
+                      className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-brand-500 hover:bg-brand-400 text-brand-950 font-bold text-xs transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {savingEdit ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                      <span>Save</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <div
+                key={item.id}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:px-4 rounded-2xl bg-muted/30 border border-border"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-semibold text-foreground truncate">
+                      {item.email}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-background border border-border text-muted-foreground">
+                      {ADMIN_ROLE_LABELS[item.role] || item.role}
+                    </span>
+                    {isSelf && (
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
+                        You
+                      </span>
+                    )}
+                  </div>
+                  {item.note && (
+                    <p className="text-xs text-muted-foreground mt-0.5 truncate">
+                      {item.note}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0 justify-end">
+                  <button
+                    type="button"
+                    onClick={() => startEditAllowedEmail(item)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold bg-background hover:bg-muted border border-border text-foreground transition-colors cursor-pointer"
+                    title="Edit approved email"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRemoveTarget(item)}
+                    disabled={isSelf || isOnlyOne}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold bg-background hover:bg-rose-500/10 border border-border hover:border-rose-500/30 text-rose-600 dark:text-rose-400 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    title={
+                      isSelf
+                        ? "Cannot remove your active sign-in email"
+                        : isOnlyOne
+                        ? "At least one approved email is required"
+                        : "Remove approved email"
+                    }
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Remove</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Add New Approved Email */}
+        <form onSubmit={handleAddAllowedEmail} className="pt-4 border-t border-border space-y-3">
+          <div className="text-xs font-semibold text-muted-foreground">
+            Add approved Google account
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <div className="sm:col-span-5">
+              <input
+                type="email"
+                required
+                value={newAdminEmail}
+                onChange={(e) => setNewAdminEmail(e.target.value)}
+                placeholder="name@gmail.com"
+                className="w-full px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground outline-none focus:border-brand-500"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <select
+                value={newAdminRole}
+                onChange={(e) => setNewAdminRole(e.target.value)}
+                className="w-full px-3 py-2.5 bg-background border border-border rounded-xl text-sm font-medium text-foreground outline-none focus:border-brand-500 cursor-pointer"
+              >
+                <option value="super_admin">Super Admin</option>
+                <option value="admin">Admin</option>
+                <option value="support">Support</option>
+              </select>
+            </div>
+            <div className="sm:col-span-4">
+              <input
+                type="text"
+                value={newAdminNote}
+                onChange={(e) => setNewAdminNote(e.target.value)}
+                placeholder="Note (optional)"
+                className="w-full px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground outline-none focus:border-brand-500"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={addingEmail || !newAdminEmail.trim()}
+              className="flex items-center gap-1.5 px-5 py-2 bg-brand-500 hover:bg-brand-400 text-brand-950 font-bold rounded-full text-xs sm:text-sm transition-colors shadow-xs cursor-pointer disabled:opacity-50"
+            >
+              {addingEmail ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+              <span>{addingEmail ? "Adding..." : "Add approved email"}</span>
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {removeTarget && (
+        <ConfirmModal
+          isOpen={true}
+          onClose={() => setRemoveTarget(null)}
+          onConfirm={handleConfirmRemoveAllowedEmail}
+          title="Remove Approved Admin Email?"
+          description={`"${removeTarget.email}" will immediately lose Google sign-in access to the Framebooks Admin Portal.`}
+          confirmText="Remove Email"
+          isDestructive={true}
+        />
+      )}
+    </div>
   );
 }

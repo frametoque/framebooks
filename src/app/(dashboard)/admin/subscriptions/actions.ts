@@ -5,6 +5,7 @@ import sql from "@/lib/db";
 import { requireAdmin, logAdminAction } from "@/app/(dashboard)/admin/_lib/auth";
 import { revalidatePath } from "next/cache";
 import { grantPosAddon, revokePosAddon } from "@/lib/pos/entitlement";
+import { compareWorkspaces, normalizeWorkspaceSort } from "./sort";
 
 export async function getSubscriptionsList({
   search = "",
@@ -78,7 +79,7 @@ export async function getWorkspacesAndSubscriptionsList({
   banned = "",
   page = 1,
   limit = 20,
-  sortBy = "created_at",
+  sortBy = "last_activity",
   sortOrder = "desc",
 }: {
   search?: string;
@@ -92,6 +93,9 @@ export async function getWorkspacesAndSubscriptionsList({
   sortOrder?: "asc" | "desc";
 }) {
   await requireAdmin("view_subscriptions");
+
+  const { sortBy: normalizedSortBy, sortOrder: normalizedSortOrder } =
+    normalizeWorkspaceSort(sortBy, sortOrder);
 
   const offset = (Math.max(1, page) - 1) * limit;
   const searchPattern = search ? `%${search.trim()}%` : null;
@@ -161,52 +165,149 @@ export async function getWorkspacesAndSubscriptionsList({
       AND (${status || null}::text IS NULL OR LOWER(s.status) = LOWER(${status}))
   `;
 
-  // 2. Additional members who have active tenant_id matching one of the tenants
+  // 2. Additional members and last activity timestamp per workspace
   const tenantIds = tenants.map((t: any) => t.tenant_id).filter(Boolean);
   const matchedUserIds = tenants.map((t: any) => t.id).filter(Boolean);
   let additionalMembers: any[] = [];
+  let activityRows: Array<{ tenant_id: number; last_activity_at: Date | string | null }> = [];
+
   if (tenantIds.length > 0) {
-    additionalMembers = await sql`
-      SELECT 
-        u.tenant_id,
-        t.name AS tenant_name,
-        t.logo_url AS tenant_logo_url,
-        COALESCE(t.plan, 'Free') AS current_plan,
-        t.payment_status,
-        t.plan_expires_at,
-        t.owner_email,
-        u.created_at,
-        NULL::integer AS subscription_id,
-        'active'::text AS subscription_status,
-        NULL::text AS billing_interval,
-        NULL::text AS subscription_source,
-        NULL::timestamp AS current_period_end,
-        NULL::text AS coupon_code,
-        NULL::text AS coupon_type,
-        NULL::numeric AS coupon_value,
-        u.id AS id,
-        u.email,
-        u.full_name,
-        COALESCE(u.role, 'member') AS workspace_role,
-        u.system_role,
-        u.is_banned,
-        0::numeric AS lifetime_paid,
-        EXISTS (
-          SELECT 1 
-          FROM tenant_addons 
-          WHERE tenant_id = t.id AND addon_key = 'pos' AND status = 'active' 
-            AND (expires_at IS NULL OR expires_at > NOW())
-        ) AS pos_active
-      FROM users u
-      JOIN tenants t ON u.tenant_id = t.id
-      WHERE u.tenant_id = ANY(${tenantIds})
-        AND u.deleted_at IS NULL
-        AND (${matchedUserIds.length > 0 ? sql`u.id != ALL(${matchedUserIds})` : sql`true`})
-    `;
+    const fetchLastActivity = async () => {
+      try {
+        return await sql<Array<{ tenant_id: number; last_activity_at: Date | string | null }>>`
+          SELECT tenant_id, MAX(ts) AS last_activity_at
+          FROM (
+            SELECT tenant_id, last_login_at AS ts
+            FROM users
+            WHERE tenant_id = ANY(${tenantIds}) AND deleted_at IS NULL AND last_login_at IS NOT NULL
+            UNION ALL
+            SELECT tenant_id, timestamp AS ts
+            FROM system_logs
+            WHERE tenant_id = ANY(${tenantIds}) AND timestamp IS NOT NULL
+            UNION ALL
+            SELECT tenant_id, created_at AS ts
+            FROM invoices
+            WHERE tenant_id = ANY(${tenantIds}) AND created_at IS NOT NULL
+            UNION ALL
+            SELECT tenant_id, created_at AS ts
+            FROM incomes
+            WHERE tenant_id = ANY(${tenantIds}) AND created_at IS NOT NULL
+            UNION ALL
+            SELECT tenant_id, created_at AS ts
+            FROM expenses
+            WHERE tenant_id = ANY(${tenantIds}) AND created_at IS NOT NULL
+            UNION ALL
+            SELECT tenant_id, created_at AS ts
+            FROM quotations
+            WHERE tenant_id = ANY(${tenantIds}) AND created_at IS NOT NULL
+            UNION ALL
+            SELECT tenant_id, COALESCE(updated_at, created_at) AS ts
+            FROM inventory
+            WHERE tenant_id = ANY(${tenantIds}) AND COALESCE(updated_at, created_at) IS NOT NULL
+            UNION ALL
+            SELECT tenant_id, COALESCE(updated_at, created_at) AS ts
+            FROM pos_orders
+            WHERE tenant_id = ANY(${tenantIds}) AND COALESCE(updated_at, created_at) IS NOT NULL
+            UNION ALL
+            SELECT tenant_id, created_at AS ts
+            FROM payments
+            WHERE tenant_id = ANY(${tenantIds}) AND created_at IS NOT NULL
+          ) activity
+          GROUP BY tenant_id
+        `;
+      } catch {
+        return await sql<Array<{ tenant_id: number; last_activity_at: Date | string | null }>>`
+          SELECT tenant_id, MAX(last_login_at) AS last_activity_at
+          FROM users
+          WHERE tenant_id = ANY(${tenantIds}) AND deleted_at IS NULL AND last_login_at IS NOT NULL
+          GROUP BY tenant_id
+        `.catch(() => []);
+      }
+    };
+
+    [additionalMembers, activityRows] = await Promise.all([
+      sql`
+        SELECT 
+          u.tenant_id,
+          t.name AS tenant_name,
+          t.logo_url AS tenant_logo_url,
+          COALESCE(t.plan, 'Free') AS current_plan,
+          t.payment_status,
+          t.plan_expires_at,
+          t.owner_email,
+          u.created_at,
+          NULL::integer AS subscription_id,
+          'active'::text AS subscription_status,
+          NULL::text AS billing_interval,
+          NULL::text AS subscription_source,
+          NULL::timestamp AS current_period_end,
+          NULL::text AS coupon_code,
+          NULL::text AS coupon_type,
+          NULL::numeric AS coupon_value,
+          u.id AS id,
+          u.email,
+          u.full_name,
+          COALESCE(u.role, 'member') AS workspace_role,
+          u.system_role,
+          u.is_banned,
+          0::numeric AS lifetime_paid,
+          EXISTS (
+            SELECT 1 
+            FROM tenant_addons 
+            WHERE tenant_id = t.id AND addon_key = 'pos' AND status = 'active' 
+              AND (expires_at IS NULL OR expires_at > NOW())
+          ) AS pos_active
+        FROM users u
+        JOIN tenants t ON u.tenant_id = t.id
+        WHERE u.tenant_id = ANY(${tenantIds})
+          AND u.deleted_at IS NULL
+          AND (${matchedUserIds.length > 0 ? sql`u.id != ALL(${matchedUserIds})` : sql`true`})
+      `,
+      fetchLastActivity(),
+    ]);
   }
 
+  const activityMap = new Map<number, string | null>();
+  activityRows.forEach((row) => {
+    if (row.tenant_id && row.last_activity_at) {
+      activityMap.set(
+        Number(row.tenant_id),
+        new Date(row.last_activity_at).toISOString()
+      );
+    }
+  });
+
+  const tenantsWithActivity = tenants.map((t: any) => ({
+    ...t,
+    last_activity_at: activityMap.get(Number(t.tenant_id)) ?? null,
+  }));
+
+  tenantsWithActivity.sort((a: any, b: any) =>
+    compareWorkspaces(
+      {
+        id: a.tenant_id ?? null,
+        name: a.tenant_name || "Workspace",
+        createdAt: a.created_at,
+        lastActivityAt: a.last_activity_at,
+      },
+      {
+        id: b.tenant_id ?? null,
+        name: b.tenant_name || "Workspace",
+        createdAt: b.created_at,
+        lastActivityAt: b.last_activity_at,
+      },
+      normalizedSortBy,
+      normalizedSortOrder
+    )
+  );
+
+  const membersWithActivity = additionalMembers.map((m: any) => ({
+    ...m,
+    last_activity_at: activityMap.get(Number(m.tenant_id)) ?? null,
+  }));
+
   // Combine tenants and additional members (only actual workspaces)
-  const allRows = [...tenants, ...additionalMembers];
+  const allRows = [...tenantsWithActivity, ...membersWithActivity];
 
   // Map to distinct workspaces for pagination count
   const uniqueKeys = new Set(allRows.map((r: any) => r.tenant_id).filter(Boolean));

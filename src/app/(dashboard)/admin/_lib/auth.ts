@@ -4,6 +4,7 @@ import { redirect, notFound } from "next/navigation";
 import { headers, cookies } from "next/headers";
 import { AdminPermission, AdminRole, hasPermission, isStaffRole } from "./permissions";
 import { ADMIN_COOKIE_NAME, verifyAdminToken } from "./session";
+import { ensureAdminAllowedEmailsTable } from "./allowed-emails";
 
 export interface CurrentAdmin {
   id: number;
@@ -27,17 +28,21 @@ export const getAdminUser = cache(async (): Promise<CurrentAdmin | null> => {
     if (adminToken) {
       const payload = verifyAdminToken(adminToken);
       if (payload?.id && payload.email) {
+        await ensureAdminAllowedEmailsTable();
+
         const rows = await sql`
-          SELECT id, email, full_name, system_role, is_banned, deleted_at, avatar_url
-          FROM platform_admins
-          WHERE id = ${payload.id}
-            AND LOWER(email) = ${payload.email.trim().toLowerCase()}
+          SELECT pa.id, pa.email, pa.full_name, pa.system_role, pa.is_banned, pa.deleted_at, pa.avatar_url, aae.role AS allowed_role
+          FROM platform_admins pa
+          INNER JOIN admin_allowed_emails aae ON LOWER(aae.email) = LOWER(pa.email)
+          WHERE pa.id = ${payload.id}
+            AND LOWER(pa.email) = ${payload.email.trim().toLowerCase()}
           LIMIT 1
         `;
 
         if (rows.length > 0) {
           const user = rows[0];
-          const role = (user.system_role || 'user') as AdminRole;
+          const allowedRole = isStaffRole(user.allowed_role) ? (user.allowed_role as AdminRole) : null;
+          const role = (allowedRole || user.system_role || 'user') as AdminRole;
 
           if (!user.is_banned && !user.deleted_at && isStaffRole(role)) {
             return {

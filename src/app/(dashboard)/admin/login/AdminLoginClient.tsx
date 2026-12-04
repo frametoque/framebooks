@@ -4,14 +4,10 @@ import React, { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
-import { ArrowLeft, Eye, EyeOff, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { FcGoogle } from "react-icons/fc";
 
-export default function AdminLoginClient({
-  initialPendingEmail = null,
-}: {
-  initialPendingEmail?: string | null;
-}) {
+export default function AdminLoginClient() {
   const searchParams = useSearchParams();
   const rawCallback = searchParams.get("callbackUrl") || "/admin";
   const callbackUrl =
@@ -22,12 +18,7 @@ export default function AdminLoginClient({
       ? "/admin"
       : rawCallback;
 
-  const [email, setEmail] = useState(initialPendingEmail || "");
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const [pendingEmail, setPendingEmail] = useState<string | null>(initialPendingEmail);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -35,99 +26,53 @@ export default function AdminLoginClient({
     const gotEmail = searchParams.get("got");
     if (!errCode) return;
 
-    if (errCode === "google_mismatch") {
+    if (errCode === "unauthorized_email") {
       setError(
         gotEmail
-          ? `Google account (${gotEmail}) does not match admin email (${pendingEmail || "entered email"}). Please sign in with your matching Google account.`
-          : "Selected Google account does not match your admin email."
+          ? `Access denied: ${gotEmail} is not an approved admin email.`
+          : "Access denied: This Google account is not approved for admin access."
       );
-    } else if (errCode === "2fa_expired") {
-      setPendingEmail(null);
-      setError("Two-factor verification expired. Please sign in with your email and password again.");
+    } else if (errCode === "session_expired" || errCode === "2fa_expired") {
+      setError("Sign-in session expired. Please continue with Google again.");
     } else if (errCode === "google_required") {
-      setError("Please verify your identity with Google to continue.");
+      setError("Please sign in with an approved Google account to continue.");
     } else if (errCode === "account_disabled") {
-      setPendingEmail(null);
-      setError("Account has been deactivated or suspended.");
+      setError("This admin account has been deactivated or suspended.");
     }
-  }, [searchParams, pendingEmail]);
+  }, [searchParams]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!email || !password) {
-      setError("Please enter your email and password.");
-      return;
-    }
-
-    setLoading(true);
+  const handleGoogleLogin = async () => {
+    if (googleLoading) return;
+    setGoogleLoading(true);
     setError(null);
 
-    const controller = new AbortController();
-    const timeoutTimer = setTimeout(() => {
-      controller.abort();
-      setLoading(false);
-      setError("Request timed out. Please check your network and try again.");
-    }, 12000);
-
     try {
-      const response = await fetch("/api/admin/auth/login", {
+      const startRes = await fetch("/api/admin/auth/google/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({
-          email: email.trim().toLowerCase(),
-          password,
-          callbackUrl,
-        }),
-        signal: controller.signal,
+        body: JSON.stringify({ callbackUrl }),
       });
 
-      clearTimeout(timeoutTimer);
+      const startJson = await startRes
+        .json()
+        .catch(() => ({ success: false, error: "Failed to initiate Google sign-in." }));
 
-      const res = await response.json().catch(() => ({ success: false, error: "Invalid server response." }));
-
-      if (!response.ok || !res.success) {
-        setError(res.error || "Invalid email or password.");
-        setLoading(false);
-      } else if (res.requiresTwoFactor) {
-        setPendingEmail(res.email || email.trim().toLowerCase());
-        setPassword("");
-        setLoading(false);
-      } else {
-        window.location.replace(callbackUrl);
+      if (!startRes.ok || !startJson.success) {
+        setError(startJson.error || "Failed to initiate Google sign-in.");
+        setGoogleLoading(false);
+        return;
       }
-    } catch (err: any) {
-      clearTimeout(timeoutTimer);
-      if (err?.name !== "AbortError") {
-        setError(err?.message || "An unexpected error occurred.");
-      }
-      setLoading(false);
-    }
-  };
 
-  const handleGoogle2fa = async () => {
-    if (!pendingEmail || googleLoading) return;
-    setGoogleLoading(true);
-    setError(null);
-    try {
       await signIn(
         "google",
-        { callbackUrl: "/api/admin/auth/2fa/verify" },
-        { prompt: "select_account", login_hint: pendingEmail }
+        { callbackUrl: "/api/admin/auth/google/callback" },
+        { prompt: "select_account" }
       );
     } catch (err: any) {
-      setError(err?.message || "Failed to start Google verification.");
+      setError(err?.message || "Failed to start Google sign-in.");
       setGoogleLoading(false);
     }
-  };
-
-  const handleResetStep = async () => {
-    setError(null);
-    setPendingEmail(null);
-    setPassword("");
-    try {
-      await fetch("/api/admin/auth/2fa/cancel", { method: "POST", credentials: "include" });
-    } catch {}
   };
 
   return (
@@ -141,22 +86,9 @@ export default function AdminLoginClient({
             </span>
           </Link>
 
-          <h1 className={`text-4xl sm:text-5xl font-black tracking-tight ${pendingEmail ? "mb-8" : "mb-3"} text-[#082830] dark:text-foreground`}>
-            {pendingEmail ? (
-              <>
-                Verify Identity<span className="text-[#00E35B]">.</span>
-              </>
-            ) : (
-              <>
-                Welcome Back<span className="text-[#00E35B]">.</span>
-              </>
-            )}
+          <h1 className="text-4xl sm:text-5xl font-black tracking-tight mb-8 text-[#082830] dark:text-foreground">
+            Admin Portal<span className="text-[#00E35B]">.</span>
           </h1>
-          {!pendingEmail && (
-            <p className="text-gray-600 dark:text-muted-foreground text-sm mb-8 leading-relaxed">
-              Sign in to FrameBooks admin portal to continue.
-            </p>
-          )}
 
           {/* Error Message */}
           {error && (
@@ -165,104 +97,26 @@ export default function AdminLoginClient({
             </div>
           )}
 
-          {pendingEmail ? (
-            <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-white dark:bg-card border border-[#E5E7EB] dark:border-border shadow-xs">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                    Admin Email
-                  </p>
-                  <p className="text-sm font-semibold text-foreground truncate">{pendingEmail}</p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleGoogle2fa}
-                disabled={googleLoading}
-                className="w-full h-12 rounded-2xl bg-white dark:bg-card border border-[#E5E7EB] dark:border-border shadow-sm hover:bg-gray-50 dark:hover:bg-muted/50 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-3 transition-all text-[#082830] dark:text-foreground font-bold text-sm cursor-pointer"
-              >
-                {googleLoading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Connecting to Google...</span>
-                  </>
-                ) : (
-                  <>
-                    <FcGoogle className="w-5 h-5" />
-                    <span>Continue with Google</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleResetStep}
-                disabled={googleLoading}
-                className="w-full py-2.5 text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-foreground flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Use a different account</span>
-              </button>
-            </div>
-          ) : (
-            /* Form: Email & Password (Step 1) */
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
-                  Email
-                </label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  autoFocus
-                  autoComplete="username"
-                  className="w-full h-12 px-4 rounded-2xl bg-white dark:bg-card border border-[#E5E7EB] dark:border-border text-foreground text-sm outline-none focus:border-[#00E35B] focus:ring-1 focus:ring-[#00E35B] transition-all shadow-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
-                  Password
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    autoComplete="current-password"
-                    className="w-full h-12 px-4 pr-11 rounded-2xl bg-white dark:bg-card border border-[#E5E7EB] dark:border-border text-foreground text-sm outline-none focus:border-[#00E35B] focus:ring-1 focus:ring-[#00E35B] transition-all shadow-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-foreground transition-colors cursor-pointer"
-                    tabIndex={-1}
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full h-12 !mt-6 rounded-2xl bg-[#00E35B] hover:bg-[#00c750] text-[#082830] font-black text-sm flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Verifying...</span>
-                  </>
-                ) : (
-                  <span>Continue</span>
-                )}
-              </button>
-            </form>
-          )}
+          <div className="space-y-4">
+            <button
+              type="button"
+              onClick={handleGoogleLogin}
+              disabled={googleLoading}
+              className="w-full h-12 rounded-2xl bg-white dark:bg-card border border-[#E5E7EB] dark:border-border shadow-sm hover:bg-gray-50 dark:hover:bg-muted/50 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-3 transition-all text-[#082830] dark:text-foreground font-bold text-sm cursor-pointer"
+            >
+              {googleLoading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Connecting to Google...</span>
+                </>
+              ) : (
+                <>
+                  <FcGoogle className="w-5 h-5" />
+                  <span>Continue with Google</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
 

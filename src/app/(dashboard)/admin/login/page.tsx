@@ -1,12 +1,7 @@
 import React, { Suspense } from "react";
 import { Metadata } from "next";
-import { cookies } from "next/headers";
 import AdminLoginClient from "./AdminLoginClient";
 import { Loader2 } from "lucide-react";
-import {
-  ADMIN_2FA_PENDING_COOKIE_NAME,
-  verifyAdmin2faPendingToken,
-} from "@/app/(dashboard)/admin/_lib/session";
 
 export const metadata: Metadata = {
   title: "Admin Portal Sign In",
@@ -18,11 +13,7 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminLoginPage() {
-  const cookieStore = await cookies();
-  const pendingToken = cookieStore.get(ADMIN_2FA_PENDING_COOKIE_NAME)?.value;
-  const pending = pendingToken ? verifyAdmin2faPendingToken(pendingToken) : null;
-
+export default function AdminLoginPage() {
   return (
     <Suspense
       fallback={
@@ -31,7 +22,7 @@ export default async function AdminLoginPage() {
         </div>
       }
     >
-      <AdminLoginClient initialPendingEmail={pending?.email || null} />
+      <AdminLoginClient />
     </Suspense>
   );
 }

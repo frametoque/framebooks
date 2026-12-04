@@ -23,6 +23,9 @@ import {
   Tag,
   Trash2,
   AlertTriangle,
+  Clock,
+  ArrowUpDown,
+  ChevronDown,
 } from "lucide-react";
 import { PlanBadge, RoleBadge, StatusPill } from "@/components/Formatters";
 import { AdminStatCard } from "@/app/(dashboard)/admin/_components/AdminStatCard";
@@ -41,6 +44,10 @@ import {
 import {
   adminDeleteBusiness,
 } from "@/app/(dashboard)/admin/subscriptions/actions";
+import {
+  compareWorkspaces,
+  normalizeWorkspaceSort,
+} from "@/app/(dashboard)/admin/subscriptions/sort";
 
 const ROLE_OPTIONS = [
   { value: "super_admin", label: "Super Admin", description: "Platform administrator with unrestricted system-wide access" },
@@ -122,6 +129,11 @@ export function SubscriptionsClient({
     router.push(`/admin/subscriptions?${params.toString()}`);
   };
 
+  const { sortBy: activeSortBy, sortOrder: activeSortOrder } = normalizeWorkspaceSort(
+    searchParams.sortBy,
+    searchParams.sortOrder
+  );
+
   // Group users by business/workspace
   const businessGroups = useMemo(() => {
     const map = new Map<
@@ -140,6 +152,7 @@ export function SubscriptionsClient({
         couponValue?: number | null;
         ownerEmail?: string | null;
         createdAt?: string | null;
+        lastActivityAt?: string | null;
         posActive?: boolean;
         users: any[];
       }
@@ -168,6 +181,7 @@ export function SubscriptionsClient({
           couponValue: u.coupon_value || null,
           ownerEmail: u.owner_email || null,
           createdAt: u.created_at || null,
+          lastActivityAt: u.last_activity_at || null,
           posActive: Boolean(u.pos_active),
           users: [],
         });
@@ -190,13 +204,18 @@ export function SubscriptionsClient({
       if (!entry.createdAt && u.created_at) {
         entry.createdAt = u.created_at;
       }
+      if (!entry.lastActivityAt && u.last_activity_at) {
+        entry.lastActivityAt = u.last_activity_at;
+      }
       if (u.id) {
         entry.users.push(u);
       }
     });
 
-    return Array.from(map.values());
-  }, [users]);
+    const groups = Array.from(map.values());
+    groups.sort((a, b) => compareWorkspaces(a, b, activeSortBy, activeSortOrder));
+    return groups;
+  }, [users, activeSortBy, activeSortOrder]);
 
   const handleDeleteTarget = async () => {
     if (!deleteTarget) return;
@@ -253,7 +272,7 @@ export function SubscriptionsClient({
   }, [businessGroups]);
 
   const exportCSV = () => {
-    const headers = ["ID", "Email", "Name", "Business", "Plan", "Role", "Status", "Joined"];
+    const headers = ["ID", "Email", "Name", "Business", "Plan", "Role", "Status", "Joined", "Last Activity"];
     const csvContent = [
       headers.join(","),
       ...users.map((r: any) =>
@@ -266,6 +285,7 @@ export function SubscriptionsClient({
           sanitizeCsvValue(r.workspace_role || r.role || "member"),
           sanitizeCsvValue(r.is_banned ? "banned" : "active"),
           sanitizeCsvValue(new Date(r.created_at).toISOString()),
+          sanitizeCsvValue(r.last_activity_at ? new Date(r.last_activity_at).toISOString() : ""),
         ].join(",")
       ),
     ].join("\n");
@@ -499,8 +519,8 @@ export function SubscriptionsClient({
           })}
         </div>
 
-        <div className="flex items-center gap-3 w-full sm:w-auto">
-          <div className="relative flex-1 sm:w-64">
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          <div className="relative flex-1 min-w-[200px] sm:w-64">
             <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <input
               type="text"
@@ -513,6 +533,26 @@ export function SubscriptionsClient({
               placeholder="Search workspaces or members..."
               className="w-full pl-9 pr-4 py-2 bg-card border border-border rounded-full text-xs sm:text-sm outline-none focus:border-brand-500 shadow-2xs"
             />
+          </div>
+
+          <div className="relative shrink-0">
+            <ArrowUpDown className="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+            <select
+              aria-label="Sort workspaces"
+              value={`${activeSortBy}:${activeSortOrder}`}
+              onChange={(e) => {
+                const [nextSortBy, nextSortOrder] = e.target.value.split(":");
+                updateFilters({ sortBy: nextSortBy, sortOrder: nextSortOrder });
+              }}
+              className="appearance-none pl-9 pr-8 py-2 bg-card hover:bg-muted/50 border border-border rounded-full text-xs sm:text-sm font-semibold text-foreground outline-none focus:border-brand-500 shadow-2xs cursor-pointer transition-colors"
+            >
+              <option value="last_activity:desc">Last activity (Newest)</option>
+              <option value="last_activity:asc">Last activity (Oldest)</option>
+              <option value="created_at:desc">Joined (Newest)</option>
+              <option value="created_at:asc">Joined (Oldest)</option>
+              <option value="name:asc">Name (A–Z)</option>
+            </select>
+            <ChevronDown className="w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
           </div>
 
           <button
@@ -626,8 +666,36 @@ export function SubscriptionsClient({
                   </div>
                 </div>
 
-                {/* Business Controls: Only View business button */}
-                <div className="flex items-center gap-2 flex-wrap shrink-0 w-full md:w-auto justify-end">
+                {/* Last Activity & Business Controls */}
+                <div className="flex items-center gap-4 flex-wrap shrink-0 w-full md:w-auto justify-between md:justify-end">
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground md:text-right">
+                    <Clock className="w-3.5 h-3.5 shrink-0 text-muted-foreground/70 md:hidden" />
+                    <div className="flex flex-col md:items-end">
+                      <span className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground/75">
+                        Last activity
+                      </span>
+                      {group.lastActivityAt ? (
+                        <span
+                          suppressHydrationWarning
+                          className="font-medium text-foreground/90 tabular-nums"
+                        >
+                          {new Date(group.lastActivityAt).toLocaleDateString(undefined, {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          })}{" "}
+                          ·{" "}
+                          {new Date(group.lastActivityAt).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      ) : (
+                        <span className="italic text-muted-foreground/60">No activity</span>
+                      )}
+                    </div>
+                  </div>
+
                   <Link
                     href={`/admin/businesses/${group.id}`}
                     className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-brand-500/30 bg-brand-500/10 hover:bg-brand-500/20 text-xs font-bold text-brand-700 dark:text-brand-400 transition-colors cursor-pointer shadow-2xs"

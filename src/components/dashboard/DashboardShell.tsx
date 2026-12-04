@@ -13,7 +13,6 @@ import {
   BarChart3,
   NotepadTextDashed,
   Layers,
-  Repeat,
   Megaphone,
   Terminal,
   ShieldCheck,
@@ -161,20 +160,30 @@ export function DashboardShell({
     return "Dashboard";
   };
 
-  // Define sidebar links based on variant
-  const adminLinks = [
+  // Define sidebar links based on variant (ordered by daily workflow & logical grouping)
+  const adminLinks: Array<{
+    name: string;
+    href: string;
+    icon: React.ComponentType<{ className?: string }>;
+    dividerBefore?: boolean;
+  }> = [
     { name: "Dashboard", href: "/admin", icon: MdDashboard },
-    { name: "Users", href: "/admin/users", icon: MdGroup },
-    { name: "Workspaces", href: "/admin/subscriptions", icon: Repeat },
+    { name: "Workspaces", href: "/admin/subscriptions", icon: Building2 },
     { name: "Payments", href: "/admin/payments", icon: MdAccountBalanceWallet },
-    { name: "Plans", href: "/admin/plans", icon: Layers },
+    { name: "Users", href: "/admin/users", icon: MdGroup },
+    { name: "Plans", href: "/admin/plans", icon: Layers, dividerBefore: true },
     { name: "Coupons", href: "/admin/coupons", icon: MdLocalOffer },
     { name: "Announcements", href: "/admin/announcements", icon: Megaphone },
-    { name: "Audit Logs", href: "/admin/audit-logs", icon: Terminal },
+    { name: "Audit Logs", href: "/admin/audit-logs", icon: Terminal, dividerBefore: true },
     { name: "Settings", href: "/admin/settings", icon: MdSettings },
   ];
 
-  const userLinks = [
+  const userLinks: Array<{
+    name: string;
+    href: string;
+    icon: React.ComponentType<{ className?: string }>;
+    dividerBefore?: boolean;
+  }> = [
     { name: "Dashboard", href: "/dashboard", icon: MdDashboard },
     { name: "Income", href: "/income", icon: MdAccountBalanceWallet },
     { name: "Expenses", href: "/expenses", icon: Receipt },
@@ -278,33 +287,36 @@ export function DashboardShell({
               const Icon = item.icon;
               const active = isLinkActive(item.href);
               return (
-                <div key={item.href} className="relative">
-                  {active && (
-                    <motion.div
-                      layoutId="active-sidebar-tab"
-                      className="absolute inset-0 bg-brand-500/15 border border-brand-500/25 dark:bg-white/10 dark:border-transparent rounded-full"
-                      initial={false}
-                      transition={{ type: "spring", stiffness: 350, damping: 30 }}
-                    />
-                  )}
-                  <Link
-                    href={item.href}
-                    prefetch={false}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`relative z-10 flex items-center gap-3 pl-3.5 pr-3 py-2 rounded-full transition-colors duration-150 overflow-hidden w-full justify-start
-                      ${active
-                        ? "text-brand-700 dark:text-brand-400 font-semibold"
-                        : "text-foreground/80 font-medium hover:text-brand-600 dark:hover:text-brand-400 hover:bg-black/5 dark:hover:bg-white/5"
-                      }`}
-                  >
-                    <span className="flex-shrink-0">
-                      <Icon className="w-4 h-4" />
-                    </span>
-                    <span className="overflow-hidden whitespace-nowrap text-xs tracking-tight">
-                      {item.name}
-                    </span>
-                  </Link>
-                </div>
+                <React.Fragment key={item.href}>
+                  {item.dividerBefore && <div className="my-2 border-t border-border/60" />}
+                  <div className="relative">
+                    {active && (
+                      <motion.div
+                        layoutId="active-sidebar-tab"
+                        className="absolute inset-0 bg-brand-500/15 border border-brand-500/25 dark:bg-white/10 dark:border-transparent rounded-full"
+                        initial={false}
+                        transition={{ type: "spring", stiffness: 350, damping: 30 }}
+                      />
+                    )}
+                    <Link
+                      href={item.href}
+                      prefetch={false}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`relative z-10 flex items-center gap-3 pl-3.5 pr-3 py-2 rounded-full transition-colors duration-150 overflow-hidden w-full justify-start
+                        ${active
+                          ? "text-brand-700 dark:text-brand-400 font-semibold"
+                          : "text-foreground/80 font-medium hover:text-brand-600 dark:hover:text-brand-400 hover:bg-black/5 dark:hover:bg-white/5"
+                        }`}
+                    >
+                      <span className="flex-shrink-0">
+                        <Icon className="w-4 h-4" />
+                      </span>
+                      <span className="overflow-hidden whitespace-nowrap text-xs tracking-tight">
+                        {item.name}
+                      </span>
+                    </Link>
+                  </div>
+                </React.Fragment>
               );
             })}
 

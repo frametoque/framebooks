@@ -26,7 +26,13 @@ async function verifyAdminJwtSignature(token: string): Promise<any | null> {
     while (payloadStr.length % 4) payloadStr += "=";
     const payload = JSON.parse(atob(payloadStr));
     const now = Math.floor(Date.now() / 1000);
-    if (payload.id && payload.exp && payload.exp > now && payload.purpose !== "admin_2fa") {
+    if (
+      payload.id &&
+      payload.exp &&
+      payload.exp > now &&
+      payload.purpose !== "admin_2fa" &&
+      payload.purpose !== "admin_google_login"
+    ) {
       return payload;
     }
     return null;
@@ -44,10 +50,9 @@ export async function proxy(req: NextRequest) {
   // Freely allow admin login page and auth endpoints
   if (
     pathname.startsWith("/admin/login") ||
-    pathname === "/api/admin/auth/login" ||
     pathname === "/api/admin/auth/logout" ||
-    pathname === "/api/admin/auth/2fa/verify" ||
-    pathname === "/api/admin/auth/2fa/cancel"
+    pathname === "/api/admin/auth/google/start" ||
+    pathname === "/api/admin/auth/google/callback"
   ) {
     return NextResponse.next({
       request: {
