@@ -2,7 +2,7 @@
 
 import React, { useEffect, useCallback } from "react";
 import { Printer, X, CheckCircle2, RotateCcw, Palette } from "lucide-react";
-import { generateBarcodeSvg, generateQrCodeSvg } from "@/lib/pos/barcode-generator";
+import { generateBarcodeSvg } from "@/lib/pos/barcode-generator";
 import { printHtmlViaHiddenIframe } from "@/lib/pos/receipt-printer";
 
 interface ReceiptModalProps {

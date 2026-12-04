@@ -13,7 +13,6 @@ import {
   CreditCard,
   Banknote,
   Receipt,
-  QrCode,
   Tag,
   X,
 } from "lucide-react";
@@ -27,7 +26,6 @@ import {
   PosClientDisplaySlide,
   DEFAULT_CUSTOMER_DISPLAY_SLIDES,
 } from "@/lib/pos/client-display";
-import { generateQrCodeSvg } from "@/lib/pos/barcode-generator";
 import { generateTenantThemeCss, DEFAULT_ACCENT_HEX, resolvePaletteId } from "@/lib/theme/accent";
 
 interface PosClientDisplayProps {

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { Printer, X, Tag, Plus, Minus } from "lucide-react";
-import { generateBarcodeSvg, generateQrCodeSvg } from "@/lib/pos/barcode-generator";
+import { generateBarcodeSvg } from "@/lib/pos/barcode-generator";
 import { StockItem } from "@/lib/pos/stock-service";
 import { getTenantInfo } from "@/app/(dashboard)/user/actions/tenants";
 import { printHtmlViaHiddenIframe } from "@/lib/pos/receipt-printer";
@@ -20,7 +20,6 @@ const labelSize = { width: 58, height: 40 };
 export function BarcodeLabelPrinter({ product, isOpen, onClose, businessName }: BarcodeLabelPrinterProps) {
   const stockQuantity = Math.max(0, Number(product?.quantity ?? (product as any)?.stock_quantity ?? 0));
   const [copies, setCopies] = useState<number>(stockQuantity > 0 ? stockQuantity : 1);
-  const [labelType, setLabelType] = useState<"combo" | "barcode_only" | "qr_only">("barcode_only");
   const [tenantName, setTenantName] = useState<string>(businessName || "");
 
   useEffect(() => {
@@ -57,29 +56,20 @@ export function BarcodeLabelPrinter({ product, isOpen, onClose, businessName }: 
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, product, copies, labelType, onClose]);
+  }, [isOpen, product, copies, onClose]);
 
   if (!isOpen || !product) return null;
 
   const displaySku = product.sku || product.barcode || `ITEM-${product.id}`;
   const codeToEncode = displaySku;
 
-  // Optimized barcodes for barcode-only vs combo layouts (10-module quiet zone for standard ISO scanning)
+  // Optimized 1D Code 128 barcode with 10-module quiet zone for standard ISO scanning
   const barcodeSvgOnly = generateBarcodeSvg(codeToEncode, {
     height: labelSize.height <= 30 ? 28 : 36,
     barWidth: 1.4,
     showText: true,
     quietZone: 10,
   });
-
-  const barcodeSvgCombo = generateBarcodeSvg(codeToEncode, {
-    height: labelSize.height <= 30 ? 24 : 30,
-    barWidth: 1.25,
-    showText: true,
-    quietZone: 8,
-  });
-
-  const qrSvg = generateQrCodeSvg(codeToEncode, 80);
 
   const formatLKR = (amount: number) => {
     return new Intl.NumberFormat("en-LK", {
@@ -111,21 +101,9 @@ export function BarcodeLabelPrinter({ product, isOpen, onClose, businessName }: 
         () => `
         <div class="label-card">
           <div class="product-name">${decodedName}</div>
-          ${labelType === "qr_only" ? `<div class="product-sku">SKU: ${displaySku}</div>` : ""}
           
           <div class="code-container">
-            ${
-              labelType === "qr_only"
-                ? `<div class="qr-box">${qrSvg}</div>`
-                : labelType === "barcode_only"
-                ? `<div class="barcode-box">${barcodeSvgOnly}</div>`
-                : `
-                  <div class="combo-row">
-                    <div class="qr-col">${qrSvg}</div>
-                    <div class="bar-col">${barcodeSvgCombo}</div>
-                  </div>
-                `
-            }
+            <div class="barcode-box">${barcodeSvgOnly}</div>
           </div>
 
           <div class="bottom-section">
@@ -223,46 +201,6 @@ export function BarcodeLabelPrinter({ product, isOpen, onClose, businessName }: 
               justify-content: center;
               overflow: hidden;
             }
-            .combo-row {
-              width: 100%;
-              max-width: 100%;
-              display: flex;
-              align-items: center;
-              justify-content: space-between;
-              gap: 5px;
-              overflow: hidden;
-            }
-            .combo-row .qr-col {
-              width: ${labelSize.height <= 30 ? 9 : 11}mm;
-              height: ${labelSize.height <= 30 ? 9 : 11}mm;
-              flex-shrink: 0;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-            }
-            .combo-row .qr-col svg {
-              width: 100% !important;
-              height: 100% !important;
-              max-width: 100% !important;
-              max-height: 100% !important;
-              display: block;
-            }
-            .combo-row .bar-col {
-              flex: 1;
-              min-width: 0;
-              max-width: 100%;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              overflow: hidden;
-            }
-            .combo-row .bar-col svg {
-              width: 100% !important;
-              max-width: 100% !important;
-              height: auto !important;
-              max-height: ${labelSize.height <= 30 ? 9 : 12}mm;
-              display: block;
-            }
             .barcode-box {
               width: 100%;
               max-width: 100%;
@@ -276,16 +214,6 @@ export function BarcodeLabelPrinter({ product, isOpen, onClose, businessName }: 
               max-width: 100% !important;
               height: auto !important;
               max-height: ${labelSize.height <= 30 ? 11 : 14}mm;
-              display: block;
-            }
-            .qr-box {
-              display: flex;
-              align-items: center;
-              justify-content: center;
-            }
-            .qr-box svg {
-              width: ${labelSize.height <= 30 ? 12 : 15}mm !important;
-              height: ${labelSize.height <= 30 ? 12 : 15}mm !important;
               display: block;
             }
             .bottom-section {
@@ -379,48 +307,6 @@ export function BarcodeLabelPrinter({ product, isOpen, onClose, businessName }: 
 
         {/* Configuration Body */}
         <div className="p-6 space-y-5">
-          {/* Label Type Selector */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
-              Label Format
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => setLabelType("barcode_only")}
-                className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all ${
-                  labelType === "barcode_only"
-                    ? "bg-brand-500/15 border-brand-500 text-brand-700 dark:text-brand-400 shadow-sm"
-                    : "border-border text-gray-400 hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5"
-                }`}
-              >
-                Barcode Only
-              </button>
-              <button
-                type="button"
-                onClick={() => setLabelType("combo")}
-                className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all ${
-                  labelType === "combo"
-                    ? "bg-brand-500/15 border-brand-500 text-brand-700 dark:text-brand-400 shadow-sm"
-                    : "border-border text-gray-400 hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5"
-                }`}
-              >
-                Barcode + QR
-              </button>
-              <button
-                type="button"
-                onClick={() => setLabelType("qr_only")}
-                className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all ${
-                  labelType === "qr_only"
-                    ? "bg-brand-500/15 border-brand-500 text-brand-700 dark:text-brand-400 shadow-sm"
-                    : "border-border text-gray-400 hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5"
-                }`}
-              >
-                QR Code Only
-              </button>
-            </div>
-          </div>
-
           {/* Number of Copies */}
           <div>
             <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
@@ -505,36 +391,13 @@ export function BarcodeLabelPrinter({ product, isOpen, onClose, businessName }: 
                 <div className="font-bold text-xs max-w-full text-black leading-snug break-words line-clamp-2">
                   {decodedName}
                 </div>
-                {labelType === "qr_only" && (
-                  <div className="text-[10px] text-gray-600 font-semibold mt-0.5 tracking-wide truncate max-w-full">
-                    SKU: {displaySku}
-                  </div>
-                )}
               </div>
 
               <div className="my-2 w-full flex items-center justify-center overflow-hidden">
-                {labelType === "combo" ? (
-                  <div className="w-full flex items-center justify-between gap-3 overflow-hidden px-1">
-                    <div
-                      className="w-12 h-12 shrink-0 flex items-center justify-center [&_svg]:w-full [&_svg]:h-full [&_svg]:block"
-                      dangerouslySetInnerHTML={{ __html: qrSvg }}
-                    />
-                    <div
-                      className="flex-1 min-w-0 max-w-full flex items-center justify-center overflow-hidden [&_svg]:w-full [&_svg]:max-w-full [&_svg]:h-auto [&_svg]:max-h-12 [&_svg]:block"
-                      dangerouslySetInnerHTML={{ __html: barcodeSvgCombo }}
-                    />
-                  </div>
-                ) : labelType === "barcode_only" ? (
-                  <div
-                    className="w-full flex items-center justify-center overflow-hidden px-1 [&_svg]:w-full [&_svg]:max-w-full [&_svg]:h-auto [&_svg]:max-h-14 [&_svg]:block"
-                    dangerouslySetInnerHTML={{ __html: barcodeSvgOnly }}
-                  />
-                ) : (
-                  <div
-                    className="w-20 h-20 flex items-center justify-center [&_svg]:w-full [&_svg]:h-full [&_svg]:block"
-                    dangerouslySetInnerHTML={{ __html: qrSvg }}
-                  />
-                )}
+                <div
+                  className="w-full flex items-center justify-center overflow-hidden px-1 [&_svg]:w-full [&_svg]:max-w-full [&_svg]:h-auto [&_svg]:max-h-14 [&_svg]:block"
+                  dangerouslySetInnerHTML={{ __html: barcodeSvgOnly }}
+                />
               </div>
 
               <div className="w-full flex flex-col items-center">

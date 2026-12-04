@@ -4,7 +4,7 @@ import React, { useEffect, useState, useMemo, useRef, useCallback } from "react"
 import Link from "next/link";
 import { 
   Package, Search, AlertTriangle, ArrowUpDown, 
-  Printer, Barcode, Camera, Edit2, Check, X, RefreshCw, 
+  Printer, Barcode, ScanBarcode, Camera, Edit2, Check, X, RefreshCw, 
   Store, CheckCircle2, ArrowRight, ShieldAlert,
   ChevronDown
 } from "lucide-react";
@@ -17,6 +17,8 @@ import {
   adjustStockAction
 } from "@/app/(dashboard)/pos/actions/stock";
 import { StockItem } from "@/lib/pos/stock-service";
+import type { PosSearchMatchMode, PosSearchSortBy } from "@/lib/pos/search";
+import { HighlightedText } from "@/components/pos/SearchHighlight";
 import AnimatedNumber from "../components/AnimatedNumber";
 import CategoryPicker from "../components/CategoryPicker";
 import { BarcodeLabelPrinter } from "@/components/pos/BarcodeLabelPrinter";
@@ -61,6 +63,16 @@ export default function StockPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const [matchMode, setMatchMode] = useState<PosSearchMatchMode>("smart");
+  const [sortBy, setSortBy] = useState<PosSearchSortBy>("relevance");
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [hasPartialMatches, setHasPartialMatches] = useState(false);
+  const [hasFuzzyMatches, setHasFuzzyMatches] = useState(false);
+
+  const searchOptsRef = useRef({ inStockOnly, matchMode, sortBy });
+  searchOptsRef.current = { inStockOnly, matchMode, sortBy };
+  const latestReqIdRef = useRef(0);
 
   // Debounce search input for performance
   useEffect(() => {
@@ -152,6 +164,8 @@ export default function StockPage() {
   // 2. Load first 30 products on filter/search change
   const loadInitialProducts = useCallback(
     async (currSearch: string, currCategory: string, currLowStock: boolean, silent = false) => {
+      const reqId = ++latestReqIdRef.current;
+      const opts = searchOptsRef.current;
       if (!silent) {
         setProductsLoading(true);
       }
@@ -160,22 +174,30 @@ export default function StockPage() {
           search: currSearch,
           category: currCategory === "All" ? undefined : currCategory,
           lowStockOnly: currLowStock,
+          inStockOnly: opts.inStockOnly,
+          matchMode: opts.matchMode,
+          sortBy: opts.sortBy,
           limit: PAGE_SIZE,
           offset: 0,
         });
+        if (reqId !== latestReqIdRef.current) return;
         if (res.success && res.items) {
           setItems(res.items);
           const totalCount = res.total ?? res.items.length;
           setTotalFiltered(totalCount);
           setHasMore(res.items.length === PAGE_SIZE && res.items.length < totalCount);
+          setSuggestions(res.suggestions ?? []);
+          setHasPartialMatches(Boolean(res.hasPartialMatches));
+          setHasFuzzyMatches(Boolean(res.hasFuzzyMatches));
         } else if (!res.success && res.error) {
           setStatusMsg({ type: "error", text: res.error });
         }
       } catch (e: any) {
+        if (reqId !== latestReqIdRef.current) return;
         console.error("Failed to load stock products:", e);
         setStatusMsg({ type: "error", text: e.message || "Failed to load stock products" });
       } finally {
-        if (!silent) {
+        if (!silent && reqId === latestReqIdRef.current) {
           setProductsLoading(false);
         }
       }
@@ -187,11 +209,12 @@ export default function StockPage() {
     if (tenantInfo?.has_pos_addon) {
       loadInitialProducts(debouncedSearch, selectedCategory, lowStockOnly);
     }
-  }, [tenantInfo, debouncedSearch, selectedCategory, lowStockOnly, loadInitialProducts]);
+  }, [tenantInfo, debouncedSearch, selectedCategory, lowStockOnly, inStockOnly, matchMode, sortBy, loadInitialProducts]);
 
   // 3. Load more products on scroll (next 30 rows)
   const loadMoreProducts = useCallback(async () => {
     if (loadingMore || productsLoading || !hasMore) return;
+    const opts = searchOptsRef.current;
     setLoadingMore(true);
     try {
       const currentOffset = items.length;
@@ -199,6 +222,9 @@ export default function StockPage() {
         search: debouncedSearch,
         category: selectedCategory === "All" ? undefined : selectedCategory,
         lowStockOnly,
+        inStockOnly: opts.inStockOnly,
+        matchMode: opts.matchMode,
+        sortBy: opts.sortBy,
         limit: PAGE_SIZE,
         offset: currentOffset,
       });
@@ -758,7 +784,7 @@ export default function StockPage() {
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
             type="text"
-            placeholder="Search stock by product name, SKU, or barcode..."
+            placeholder="Search stock by name, brand, category, SKU, or barcode..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full pl-10 pr-10 py-2.5 bg-card border border-border rounded-xl text-xs font-medium text-foreground placeholder:text-gray-400 focus:outline-none focus:border-brand-500 transition-colors shadow-2xs"
@@ -773,8 +799,9 @@ export default function StockPage() {
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <button
+            type="button"
             onClick={() => {
               setCameraTarget("search");
               setIsCameraOpen(true);
@@ -782,8 +809,46 @@ export default function StockPage() {
             className="p-2.5 rounded-xl border border-border bg-card hover:bg-black/5 dark:hover:bg-white/5 text-gray-400 hover:text-foreground transition-colors cursor-pointer"
             title="Scan barcode with camera"
           >
-            <Barcode className="w-4 h-4 text-brand-500" />
+            <ScanBarcode className="w-4 h-4 text-brand-500" />
           </button>
+
+          <button
+            type="button"
+            onClick={() => setMatchMode((prev) => (prev === "smart" ? "exact" : "smart"))}
+            className={`px-3 py-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+              matchMode === "smart"
+                ? "bg-brand-500/15 border-brand-500/40 text-brand-500"
+                : "bg-card border-border text-gray-400 hover:text-foreground"
+            }`}
+            title="Smart Match: matches multiple words in any order, ignores hyphens, and tolerates typos. Exact Only: strict literal matching."
+          >
+            {matchMode === "smart" ? "Smart Match" : "Exact Only"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setInStockOnly((prev) => !prev)}
+            className={`px-3 py-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+              inStockOnly
+                ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500 font-bold"
+                : "bg-card border-border text-gray-400 hover:text-foreground"
+            }`}
+          >
+            In Stock
+          </button>
+
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as PosSearchSortBy)}
+            aria-label="Sort stock products"
+            className="px-3 py-2.5 rounded-xl border border-border bg-card text-xs font-semibold text-foreground outline-none cursor-pointer"
+          >
+            <option value="relevance" className="bg-popover text-foreground">Sort: Relevance</option>
+            <option value="name_asc" className="bg-popover text-foreground">Sort: Name A-Z</option>
+            <option value="price_asc" className="bg-popover text-foreground">Sort: Price Low-High</option>
+            <option value="price_desc" className="bg-popover text-foreground">Sort: Price High-Low</option>
+            <option value="stock_desc" className="bg-popover text-foreground">Sort: Highest Stock</option>
+          </select>
 
           <button
             onClick={() => setLowStockOnly(!lowStockOnly)}
@@ -811,22 +876,49 @@ export default function StockPage() {
               <Package className="w-12 h-12 mx-auto text-gray-400/40" />
               <p className="text-sm font-semibold text-foreground">No stock products found</p>
               <p className="text-xs text-gray-400 max-w-sm mx-auto">
-                {search || selectedCategory !== "All" || lowStockOnly
+                {search || selectedCategory !== "All" || lowStockOnly || inStockOnly
                   ? "No items match your active search or filters. Try resetting the filters."
                   : "Your stock catalog is empty. Click '+ Add Product' to start tracking your retail items."}
               </p>
-              {(search || selectedCategory !== "All" || lowStockOnly) && (
-                <button
-                  onClick={() => {
-                    setSearch("");
-                    setSelectedCategory("All");
-                    setLowStockOnly(false);
-                  }}
-                  className="mt-2 text-xs font-semibold text-brand-500 hover:underline cursor-pointer"
-                >
-                  Clear all filters
-                </button>
+              {suggestions.length > 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+                  <span className="text-xs text-gray-400">Did you mean:</span>
+                  {suggestions.map((sug) => (
+                    <button
+                      key={sug}
+                      type="button"
+                      onClick={() => setSearch(sug)}
+                      className="px-2.5 py-1 rounded-lg bg-brand-500/15 hover:bg-brand-500/25 border border-brand-500/40 text-brand-500 font-bold text-xs transition-colors cursor-pointer"
+                    >
+                      {sug}
+                    </button>
+                  ))}
+                </div>
               )}
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                {matchMode === "exact" && search && (
+                  <button
+                    type="button"
+                    onClick={() => setMatchMode("smart")}
+                    className="mt-2 text-xs font-semibold text-brand-500 hover:underline cursor-pointer"
+                  >
+                    Try Smart Match
+                  </button>
+                )}
+                {(search || selectedCategory !== "All" || lowStockOnly || inStockOnly) && (
+                  <button
+                    onClick={() => {
+                      setSearch("");
+                      setSelectedCategory("All");
+                      setLowStockOnly(false);
+                      setInStockOnly(false);
+                    }}
+                    className="mt-2 text-xs font-semibold text-brand-500 hover:underline cursor-pointer"
+                  >
+                    Clear all filters
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -842,6 +934,32 @@ export default function StockPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
+                  {debouncedSearch.trim() && (suggestions.length > 0 || hasPartialMatches || hasFuzzyMatches) && (
+                    <tr>
+                      <td colSpan={6} className="px-6 py-2.5 bg-amber-500/10 border-b border-amber-500/25 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-amber-500 font-semibold">
+                            {hasPartialMatches ? "Showing closest partial matches" : "Showing close matches"}
+                          </span>
+                          {suggestions.length > 0 && (
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-gray-400">Try:</span>
+                              {suggestions.map((sug) => (
+                                <button
+                                  key={sug}
+                                  type="button"
+                                  onClick={() => setSearch(sug)}
+                                  className="font-bold text-brand-500 hover:underline cursor-pointer"
+                                >
+                                  {sug}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
                   {items.map((item) => {
                     const isLow = item.quantity <= (item.reorder_level ?? 5);
                     const isOut = item.quantity <= 0;
@@ -850,9 +968,18 @@ export default function StockPage() {
                       <tr key={item.id} className="hover:bg-black/[0.02] dark:hover:bg-card transition-colors">
                         {/* Product Name & Category */}
                         <td className="py-4 px-6">
-                          <div className="font-bold text-sm text-foreground">{decodeHtmlEntities(item.item_name)}</div>
-                          <div className="inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold bg-black/5 dark:bg-white/5 border border-border/80 text-gray-400 mt-1">
-                            {decodeHtmlEntities(item.category || "General")}
+                          <div className="font-bold text-sm text-foreground break-words">
+                            <HighlightedText text={decodeHtmlEntities(item.item_name)} query={debouncedSearch} />
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                            {item.brand && (
+                              <span className="inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold bg-brand-500/10 border border-brand-500/25 text-brand-500">
+                                <HighlightedText text={item.brand} query={debouncedSearch} />
+                              </span>
+                            )}
+                            <div className="inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold bg-black/5 dark:bg-white/5 border border-border/80 text-gray-400">
+                              <HighlightedText text={decodeHtmlEntities(item.category || "General")} query={debouncedSearch} />
+                            </div>
                           </div>
                         </td>
 
@@ -860,7 +987,7 @@ export default function StockPage() {
                         <td className="py-4 px-6">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-sans font-bold text-brand-600 dark:text-brand-400 text-xs tracking-wide">
-                              {item.sku}
+                              <HighlightedText text={item.sku} query={debouncedSearch} />
                             </span>
                             {item.woo_sync_status === "error" && (
                               <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-red-500/15 text-red-500 border border-red-500/30">
@@ -871,7 +998,9 @@ export default function StockPage() {
                           {item.barcode && item.barcode !== item.sku && (
                             <div className="font-sans text-[11px] text-gray-500 flex items-center gap-1 mt-0.5">
                               <Barcode className="w-3.5 h-3.5 text-gray-400" />
-                              <span>{item.barcode}</span>
+                              <span>
+                                <HighlightedText text={item.barcode} query={debouncedSearch} />
+                              </span>
                             </div>
                           )}
                         </td>
@@ -913,7 +1042,7 @@ export default function StockPage() {
                             <button
                               onClick={() => setLabelProduct(item)}
                               className="p-2 text-gray-400 hover:text-foreground rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
-                              title="Print Barcode / QR Shelf Label"
+                              title="Print Barcode Shelf Label"
                             >
                               <Printer className="w-4 h-4" />
                             </button>
@@ -1052,9 +1181,9 @@ export default function StockPage() {
                           setIsCameraOpen(true);
                         }}
                         className="absolute right-2.5 text-gray-400 hover:text-brand-500 cursor-pointer"
-                        title="Scan barcode or QR code"
+                        title="Scan barcode"
                       >
-                        <Barcode className="w-4 h-4" />
+                        <ScanBarcode className="w-4 h-4" />
                       </button>
                     </div>
                   </div>

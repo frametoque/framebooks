@@ -7,6 +7,12 @@ import {
   PosClientDisplaySlide,
   DEFAULT_CUSTOMER_DISPLAY_SLIDES,
 } from '@/lib/pos/client-display';
+import {
+  searchPosProducts,
+  type PosMatchKind,
+  type PosSearchMatchMode,
+  type PosSearchSortBy,
+} from './search';
 
 export interface StockItem {
   id: number;
@@ -346,10 +352,20 @@ export async function getStockProducts(
     search?: string;
     category?: string;
     lowStockOnly?: boolean;
+    inStockOnly?: boolean;
+    matchMode?: PosSearchMatchMode;
+    sortBy?: PosSearchSortBy;
     limit?: number;
     offset?: number;
   }
-): Promise<{ items: StockItem[]; total: number }> {
+): Promise<{
+  items: StockItem[];
+  total: number;
+  suggestions?: string[];
+  hasFuzzyMatches?: boolean;
+  hasPartialMatches?: boolean;
+  matchKinds?: Record<number, PosMatchKind>;
+}> {
   await ensurePosSchema();
 
   try {
@@ -366,14 +382,12 @@ export async function getStockProducts(
     WHERE tenant_id IS NULL
   `.catch(() => {});
 
-  const searchClean = options?.search?.trim();
-  const searchFilter = searchClean
-    ? sql`AND (
-        LOWER(i.item_name) ILIKE ${'%' + searchClean.toLowerCase() + '%'} OR 
-        LOWER(COALESCE(i.sku, '')) ILIKE ${'%' + searchClean.toLowerCase() + '%'} OR 
-        LOWER(COALESCE(i.barcode, '')) ILIKE ${'%' + searchClean.toLowerCase() + '%'}
-      )`
-    : sql``;
+  const searchClean = options?.search?.trim() || "";
+  const useSmartEngine = Boolean(
+    searchClean ||
+    options?.inStockOnly ||
+    (options?.sortBy && options.sortBy !== "name_asc" && options.sortBy !== "relevance")
+  );
 
   const categoryFilter = options?.category && options.category !== 'All'
     ? sql`AND i.category = ${options.category}`
@@ -383,44 +397,7 @@ export async function getStockProducts(
     ? sql`AND i.quantity <= COALESCE(i.reorder_level, 5)`
     : sql``;
 
-  const limitClause = options?.limit !== undefined && options?.limit !== null && options.limit > 0
-    ? sql`LIMIT ${options.limit}`
-    : sql``;
-  const offsetClause = options?.offset && options.offset > 0
-    ? sql`OFFSET ${options.offset}`
-    : sql``;
-
-  const rows = await sql`
-    SELECT 
-      i.id, i.item_name, i.category, i.brand, i.sku, i.barcode, i.quantity,
-      i.cost_price, i.selling_price, i.tax_rate, i.unit, i.reorder_level, i.status, i.notes,
-      i.created_at, i.updated_at,
-      COALESCE(m.sync_status, 'unmapped') AS woo_sync_status
-    FROM inventory i
-    LEFT JOIN woocommerce_product_mappings m 
-      ON m.tenant_id::text = i.tenant_id::text AND m.inventory_id::text = i.id::text
-    WHERE (i.tenant_id::text = ${String(tenantId)} OR i.tenant_id IS NULL)
-      AND (i.is_asset IS FALSE OR i.is_asset IS NULL)
-      ${searchFilter}
-      ${categoryFilter}
-      ${lowStockFilter}
-    ORDER BY i.item_name ASC
-    ${limitClause} ${offsetClause}
-  `;
-
-  const countRows = await sql`
-    SELECT COUNT(*) as total
-    FROM inventory i
-    WHERE (i.tenant_id::text = ${String(tenantId)} OR i.tenant_id IS NULL)
-      AND (i.is_asset IS FALSE OR i.is_asset IS NULL)
-      ${searchFilter}
-      ${categoryFilter}
-      ${lowStockFilter}
-  `;
-
-  const total = parseInt(countRows[0]?.total || '0');
-
-  const items: StockItem[] = rows.map((r: any) => {
+  const mapRow = (r: any): StockItem => {
     const qty = parseFloat(r.quantity || 0);
     const reorder = parseFloat(r.reorder_level || 5);
     return {
@@ -443,7 +420,90 @@ export async function getStockProducts(
       updated_at: r.updated_at,
       woo_sync_status: r.woo_sync_status || "unmapped",
     };
-  });
+  };
+
+  if (useSmartEngine) {
+    const rows = await sql`
+      SELECT 
+        i.id, i.item_name, i.category, i.brand, i.sku, i.barcode, i.quantity,
+        i.cost_price, i.selling_price, i.tax_rate, i.unit, i.reorder_level, i.status, i.notes,
+        i.created_at, i.updated_at,
+        COALESCE(m.sync_status, 'unmapped') AS woo_sync_status
+      FROM inventory i
+      LEFT JOIN woocommerce_product_mappings m 
+        ON m.tenant_id::text = i.tenant_id::text AND m.inventory_id::text = i.id::text
+      WHERE (i.tenant_id::text = ${String(tenantId)} OR i.tenant_id IS NULL)
+        AND (i.is_asset IS FALSE OR i.is_asset IS NULL)
+        ${categoryFilter}
+        ${lowStockFilter}
+      ORDER BY i.item_name ASC
+    `;
+
+    const allItems = rows.map(mapRow);
+    const searchOut = searchPosProducts(allItems, searchClean, {
+      category: "All",
+      inStockOnly: Boolean(options?.inStockOnly),
+      matchMode: options?.matchMode ?? "smart",
+      sortBy: options?.sortBy ?? "relevance",
+    });
+
+    const offset = options?.offset && options.offset > 0 ? options.offset : 0;
+    const limit =
+      options?.limit !== undefined && options?.limit !== null && options.limit > 0
+        ? options.limit
+        : searchOut.results.length;
+
+    const sliced = searchOut.results.slice(offset, offset + limit);
+    const matchKinds: Record<number, PosMatchKind> = {};
+    for (const entry of sliced) {
+      matchKinds[entry.item.id] = entry.matchKind;
+    }
+
+    return {
+      items: sliced.map((r) => r.item),
+      total: searchOut.results.length,
+      suggestions: searchOut.suggestions,
+      hasFuzzyMatches: searchOut.hasFuzzyMatches,
+      hasPartialMatches: searchOut.hasPartialMatches,
+      matchKinds,
+    };
+  }
+
+  const limitClause = options?.limit !== undefined && options?.limit !== null && options.limit > 0
+    ? sql`LIMIT ${options.limit}`
+    : sql``;
+  const offsetClause = options?.offset && options.offset > 0
+    ? sql`OFFSET ${options.offset}`
+    : sql``;
+
+  const rows = await sql`
+    SELECT 
+      i.id, i.item_name, i.category, i.brand, i.sku, i.barcode, i.quantity,
+      i.cost_price, i.selling_price, i.tax_rate, i.unit, i.reorder_level, i.status, i.notes,
+      i.created_at, i.updated_at,
+      COALESCE(m.sync_status, 'unmapped') AS woo_sync_status
+    FROM inventory i
+    LEFT JOIN woocommerce_product_mappings m 
+      ON m.tenant_id::text = i.tenant_id::text AND m.inventory_id::text = i.id::text
+    WHERE (i.tenant_id::text = ${String(tenantId)} OR i.tenant_id IS NULL)
+      AND (i.is_asset IS FALSE OR i.is_asset IS NULL)
+      ${categoryFilter}
+      ${lowStockFilter}
+    ORDER BY i.item_name ASC
+    ${limitClause} ${offsetClause}
+  `;
+
+  const countRows = await sql`
+    SELECT COUNT(*) as total
+    FROM inventory i
+    WHERE (i.tenant_id::text = ${String(tenantId)} OR i.tenant_id IS NULL)
+      AND (i.is_asset IS FALSE OR i.is_asset IS NULL)
+      ${categoryFilter}
+      ${lowStockFilter}
+  `;
+
+  const total = parseInt(countRows[0]?.total || '0');
+  const items: StockItem[] = rows.map(mapRow);
 
   return { items, total };
 }

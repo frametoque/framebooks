@@ -2,16 +2,22 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { 
-  Store, Search, Camera, Barcode, ShoppingCart, Trash2, 
+  Store, Search, Camera, ScanBarcode, ShoppingCart, Trash2, 
   Plus, Minus, ArrowLeft, ArrowRight, LogOut, Package, History, Settings, 
   CreditCard, DollarSign, UserCheck, CheckCircle2, AlertTriangle, AlertCircle, 
   Clock, X, Printer, Percent, RefreshCw, Zap, Keyboard, HelpCircle,
-  Sparkles, Tag, UserPlus, Layers, Vault, Menu, ChevronRight, ShieldCheck,
+  Tag, UserPlus, Layers, Vault, Menu, ChevronRight, ShieldCheck,
   Calendar, Monitor, Building2, ChevronDown
 } from "lucide-react";
 import { signOut } from "next-auth/react";
 import Link from "next/link";
 import { StockItem } from "@/lib/pos/stock-service";
+import {
+  searchPosProducts,
+  PosSearchMatchMode,
+  PosSearchSortBy,
+} from "@/lib/pos/search";
+import { HighlightedText } from "./SearchHighlight";
 import { generateBarcodeSvg } from "@/lib/pos/barcode-generator";
 import { 
   loadStockProductsAction, 
@@ -54,6 +60,59 @@ import {
   DEFAULT_CUSTOMER_DISPLAY_SLIDES,
 } from "@/lib/pos/client-display";
 import { printHtmlViaHiddenIframe } from "@/lib/pos/receipt-printer";
+
+function PosLiveClock({ variant }: { variant: "desktop" | "mobile" | "drawer" }) {
+  const [now, setNow] = useState<Date | null>(null);
+
+  useEffect(() => {
+    setNow(new Date());
+    const id = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  if (!now) return null;
+
+  const formattedTime = now.toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  });
+
+  if (variant === "mobile") {
+    return (
+      <span className="text-[11px] font-bold text-foreground tabular-nums select-none px-1">
+        {formattedTime}
+      </span>
+    );
+  }
+
+  const formattedDate = now.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+
+  if (variant === "drawer") {
+    return (
+      <div className="flex items-center justify-between py-2 px-1 text-xs select-none border-b border-border/50 mb-1">
+        <span className="text-muted-foreground font-medium">{formattedDate}</span>
+        <span className="text-foreground font-bold tabular-nums">{formattedTime}</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="hidden sm:flex items-center gap-2 text-xs select-none pl-1">
+      <span className="hidden lg:inline text-muted-foreground font-medium">{formattedDate}</span>
+      <span className="hidden lg:inline text-muted-foreground/60">•</span>
+      <span className="text-foreground font-bold tracking-tight tabular-nums">
+        {formattedTime}
+      </span>
+    </div>
+  );
+}
 
 interface PosTerminalClientProps {
   tenantId?: number;
@@ -113,6 +172,11 @@ export function PosTerminalClient({
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
+  const [searchMatchMode, setSearchMatchMode] = useState<PosSearchMatchMode>("smart");
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const [searchSortBy, setSearchSortBy] = useState<PosSearchSortBy>("relevance");
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
 
   // Cart state
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -202,7 +266,44 @@ export function PosTerminalClient({
   // Keyboard navigation & element refs
   const searchInputRef = useRef<HTMLInputElement>(null);
   const tenderedInputRef = useRef<HTMLInputElement>(null);
+  const productRowRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
   const [highlightedIndex, setHighlightedIndex] = useState(0);
+
+  // Hydrate recent POS searches per tenant
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(`framebooks_pos_recent_searches_${tenantId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setRecentSearches(parsed.filter((s) => typeof s === "string").slice(0, 5));
+        }
+      }
+    } catch {}
+  }, [tenantId]);
+
+  const recordRecentSearch = useCallback(
+    (term: string) => {
+      const clean = term.trim();
+      // Skip single-character inputs or pure numeric barcodes
+      if (clean.length < 2 || /^\d{6,}$/.test(clean)) return;
+      setRecentSearches((prev) => {
+        const next = [clean, ...prev.filter((item) => item.toLowerCase() !== clean.toLowerCase())].slice(0, 5);
+        try {
+          localStorage.setItem(`framebooks_pos_recent_searches_${tenantId}`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    },
+    [tenantId]
+  );
+
+  const clearRecentSearches = useCallback(() => {
+    setRecentSearches([]);
+    try {
+      localStorage.removeItem(`framebooks_pos_recent_searches_${tenantId}`);
+    } catch {}
+  }, [tenantId]);
 
   // Payment checkout state
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
@@ -251,37 +352,6 @@ export function PosTerminalClient({
   }, [isCashier, loadBusinesses]);
 
   const shouldShowBusinessSwitcher = isCashier && (userBusinesses.length > 1 || pendingInvites.length > 0);
-
-  // Live Date and Time for Counter Operations
-  const [currentTime, setCurrentTime] = useState<Date | null>(null);
-
-  useEffect(() => {
-    setCurrentTime(new Date());
-    const clockInterval = setInterval(() => {
-      setCurrentTime(new Date());
-    }, 1000);
-    return () => clearInterval(clockInterval);
-  }, []);
-
-  const formattedDate = useMemo(() => {
-    if (!currentTime) return "";
-    return currentTime.toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  }, [currentTime]);
-
-  const formattedTime = useMemo(() => {
-    if (!currentTime) return "";
-    return currentTime.toLocaleTimeString("en-US", {
-      hour: "numeric",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: true,
-    });
-  }, [currentTime]);
 
   // Toast notification
   const [scanToast, setScanToast] = useState<{ text: string; type: "success" | "error" } | null>(null);
@@ -711,6 +781,11 @@ export function PosTerminalClient({
     setIsDiscountModalOpen(true);
   };
 
+  const handleCloseItemDiscountModal = useCallback(() => {
+    setIsItemDiscountModalOpen(false);
+    setDiscountingItem(null);
+  }, []);
+
   // Apply or update special discount on specific line item
   const handleApplyItemDiscount = (
     itemId: number,
@@ -752,6 +827,7 @@ export function PosTerminalClient({
     }
 
     // Managers / Admins apply directly:
+    const targetItem = cart.find((it) => it.id === itemId);
     setCart((prev) =>
       prev.map((it) => {
         if (it.id === itemId) {
@@ -766,6 +842,13 @@ export function PosTerminalClient({
       })
     );
     setIsItemDiscountModalOpen(false);
+    setDiscountingItem(null);
+    if (targetItem) {
+      triggerToast(
+        `Applied ${discountType === "percent" ? `${discount}%` : `LKR ${formatLKR(discount)}`} discount to "${targetItem.name}"`,
+        "success"
+      );
+    }
   };
 
   // Apply order-level direct discount
@@ -1360,21 +1443,35 @@ export function PosTerminalClient({
     triggerToast("Customer Display screen opened in secondary window.", "success");
   };
 
-  // Filtered products list
-  const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
-      const matchesSearch =
-        !searchTerm ||
-        p.item_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        p.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (p.barcode && p.barcode.toLowerCase().includes(searchTerm.toLowerCase()));
-
-      const matchesCat =
-        selectedCategory === "All" || p.category === selectedCategory;
-
-      return matchesSearch && matchesCat;
+  // Smart Ajax Search Pro-style ranked search & filtering
+  const searchOutput = useMemo(() => {
+    return searchPosProducts(products, searchTerm, {
+      category: selectedCategory,
+      inStockOnly,
+      matchMode: searchMatchMode,
+      sortBy: searchSortBy,
     });
-  }, [products, searchTerm, selectedCategory]);
+  }, [products, searchTerm, selectedCategory, inStockOnly, searchMatchMode, searchSortBy]);
+
+  const filteredProducts = useMemo(() => {
+    return searchOutput.results.map((r) => r.item);
+  }, [searchOutput]);
+
+  useEffect(() => {
+    if (highlightedIndex >= filteredProducts.length) {
+      setHighlightedIndex(Math.max(0, filteredProducts.length - 1));
+    }
+  }, [filteredProducts.length, highlightedIndex]);
+
+  useEffect(() => {
+    if (!searchTerm.trim() || filteredProducts.length === 0) return;
+    const item = filteredProducts[highlightedIndex];
+    if (!item) return;
+    const el = productRowRefs.current.get(item.id);
+    if (el) {
+      el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [highlightedIndex, filteredProducts, searchTerm]);
 
   // Unique categories (deduplicated & decoded, always keep "All" at 1st position)
   const categories = useMemo(() => {
@@ -1791,6 +1888,17 @@ export function PosTerminalClient({
 
       // If product search input is focused:
       if (document.activeElement === searchInputRef.current) {
+        if (e.key === "F2") {
+          e.preventDefault();
+          if (!activeShift) {
+            playScanSound("error");
+            triggerToast("Please open a register counter before scanning items.", "error");
+            setIsShiftModalOpen(true);
+            return;
+          }
+          setIsCameraOpen(true);
+          return;
+        }
         if (e.key === "ArrowDown") {
           e.preventDefault();
           setHighlightedIndex((prev) => Math.min(filteredProducts.length - 1, prev + 1));
@@ -1825,6 +1933,7 @@ export function PosTerminalClient({
             const prod = filteredProducts[highlightedIndex] || filteredProducts[0];
             const added = addToCart(prod, 1);
             if (added) {
+              recordRecentSearch(searchTerm);
               playScanSound("success");
               triggerToast(`Added: ${prod.item_name} (+1)`, "success");
               setSearchTerm("");
@@ -2101,16 +2210,8 @@ export function PosTerminalClient({
             <span className="xs:hidden">{activeShift ? `${activeShift.counter_name || "Counter 1"} • S${activeShift.shift_number || activeShift.id}` : "Shift"}</span>
           </button>
 
-          {/* Live Date and Time Display (Plain Text) */}
-          {currentTime && (
-            <div className="hidden sm:flex items-center gap-2 text-xs select-none pl-1">
-              <span className="hidden lg:inline text-muted-foreground font-medium">{formattedDate}</span>
-              <span className="hidden lg:inline text-muted-foreground/60">•</span>
-              <span className="text-foreground font-bold tracking-tight tabular-nums">
-                {formattedTime}
-              </span>
-            </div>
-          )}
+          {/* Live Date and Time Display (Isolated component prevents full-terminal re-renders every second) */}
+          <PosLiveClock variant="desktop" />
         </div>
 
         {/* Center / Right Header Navigation */}
@@ -2274,11 +2375,7 @@ export function PosTerminalClient({
         {/* Mobile View Quick Header Actions (Drawer, Offers, Menu) */}
         <div className="flex md:hidden items-center gap-1.5">
           {/* Quick Date/Time on Mobile */}
-          {currentTime && (
-            <span className="text-[11px] font-bold text-foreground tabular-nums select-none px-1">
-              {formattedTime}
-            </span>
-          )}
+          <PosLiveClock variant="mobile" />
 
           {/* Quick Drawer Button on Mobile */}
           <button
@@ -2368,8 +2465,8 @@ export function PosTerminalClient({
       {/* Main Terminal: Current Order on Left (Wide Area), Search/Scan & Products on Right (Side Pane) */}
       <div className="flex-1 flex overflow-hidden">
         {/* Left: Current Order Details & Register (Desktop flex-1 width, Full width on Mobile) */}
-        <div className={`${(mobileView === "cart" || isPaymentModalOpen || Boolean(authorizingPromo) || isAuthorizingOrderDiscount || isAuthorizingItemDiscount || isCustomerModalOpen) ? "flex" : "hidden"} lg:flex flex-1 flex-col min-w-0 border-r-0 lg:border-r border-border bg-background relative overflow-hidden`}>
-          {/* Customer / Client Selection Modal (Centered & Blurred over Product Catalog & Search Area Only) */}
+        <div className={`${(mobileView === "cart" || isPaymentModalOpen || Boolean(authorizingPromo) || isAuthorizingOrderDiscount || isAuthorizingItemDiscount || isCustomerModalOpen) && !isCameraOpen ? "flex" : "hidden"} lg:flex flex-1 flex-col min-w-0 border-r-0 lg:border-r border-border bg-background relative overflow-hidden`}>
+          {/* Customer / Client Selection Modal (Centered & Blurred over Order Area) */}
           <CustomerSelectModal
             isOpen={isCustomerModalOpen}
             onClose={() => setIsCustomerModalOpen(false)}
@@ -2384,17 +2481,7 @@ export function PosTerminalClient({
             }}
           />
 
-          {/* Continuous Camera Barcode Scanner (Centered & Blurred over Product Section Only) */}
-          <CameraScannerModal
-            isOpen={isCameraOpen}
-            onClose={() => setIsCameraOpen(false)}
-            onDetected={handleHardwareScan}
-            title="Point Camera at Barcode or QR Scanner"
-            continuous={true}
-            overlayMode="section"
-          />
-
-          {/* Payment Checkout Modal (Centered & Blurred over Product Catalog & Search Area Only) */}
+          {/* Payment Checkout Modal (Centered & Blurred over Order Area) */}
           {isPaymentModalOpen && (
             <div
               className="absolute inset-0 z-40 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200"
@@ -3093,29 +3180,41 @@ export function PosTerminalClient({
         </div>
 
         {/* Right: Products Search, Scanner & Line Items List (Width: ~420px to 480px on desktop) */}
-        <div className={`${mobileView === "catalog" ? "flex" : "hidden"} lg:flex flex-col w-full lg:w-[420px] xl:w-[460px] 2xl:w-[500px] shrink-0 border-l-0 lg:border-l border-border bg-card overflow-hidden shadow-lg select-none`}>
-          {/* Search & Scan QR/Barcode Bar */}
+        <div className={`${(mobileView === "catalog" || isCameraOpen) ? "flex" : "hidden"} lg:flex flex-col w-full lg:w-[420px] xl:w-[460px] 2xl:w-[500px] shrink-0 border-l-0 lg:border-l border-border bg-card relative overflow-hidden shadow-lg select-none`}>
+          {/* Continuous Camera Barcode Scanner (Docked Modal over Product Search & Catalog Only — keeps Order List visible) */}
+          <CameraScannerModal
+            isOpen={isCameraOpen}
+            onClose={() => setIsCameraOpen(false)}
+            onDetected={handleHardwareScan}
+            title="Point Camera at Product Barcode"
+            continuous={true}
+            overlayMode="section"
+          />
+
+          {/* Search & Scan Barcode Bar */}
           <div className="p-3 sm:p-3.5 border-b border-border bg-card space-y-2.5 shrink-0">
             {/* Top Header label */}
             <div className="flex items-center justify-between text-xs">
               <div className="flex items-center gap-2 font-bold text-foreground">
                 <Search className="w-4 h-4 text-brand-500" />
-                <span>Search & Scan Products</span>
+                <span>Product Search</span>
               </div>
               <span className="text-[11px] font-semibold text-gray-400">
                 {filteredProducts.length} {filteredProducts.length === 1 ? "item" : "items"}
               </span>
             </div>
 
-            {/* Search Input & Scan QR Button */}
+            {/* Search Input & Scan Barcode Button */}
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
                 <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
                 <input
                   ref={searchInputRef}
                   type="text"
-                  placeholder="Scan barcode / search..."
+                  placeholder='Search name, brand, SKU, or "exact"...'
                   value={searchTerm}
+                  onFocus={() => setIsSearchFocused(true)}
+                  onBlur={() => setTimeout(() => setIsSearchFocused(false), 150)}
                   onChange={(e) => {
                     setSearchTerm(e.target.value);
                     setHighlightedIndex(0);
@@ -3126,7 +3225,11 @@ export function PosTerminalClient({
                   {searchTerm ? (
                     <button
                       type="button"
-                      onClick={() => setSearchTerm("")}
+                      onClick={() => {
+                        setSearchTerm("");
+                        setHighlightedIndex(0);
+                        searchInputRef.current?.focus();
+                      }}
                       className="text-gray-400 hover:text-foreground cursor-pointer"
                     >
                       <X className="w-4 h-4" />
@@ -3151,14 +3254,92 @@ export function PosTerminalClient({
                   setIsCameraOpen(true);
                 }}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 text-gray-400 hover:text-foreground transition-all cursor-pointer shadow-2xs shrink-0"
-                title="Continuous Camera Barcode / QR Scanner (F2)"
+                title="Continuous Camera Barcode Scanner (F2)"
               >
-                <Barcode className="w-4 h-4 text-brand-500" />
+                <ScanBarcode className="w-4 h-4 text-brand-500" />
                 <kbd className="hidden sm:inline text-[10px] bg-black/10 dark:bg-white/10 text-gray-400 px-1 py-0.5 rounded font-sans font-semibold border border-border/50">
                   F2
                 </kbd>
               </button>
             </div>
+
+            {/* Ajax Search Pro-style Quick Controls: Smart/Exact, In-Stock, Sort */}
+            <div className="flex items-center justify-between gap-1.5 flex-wrap text-[11px]">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSearchMatchMode((prev) => (prev === "smart" ? "exact" : "smart"))
+                  }
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border font-semibold transition-all cursor-pointer ${
+                    searchMatchMode === "smart"
+                      ? "bg-brand-500/15 border-brand-500/40 text-brand-500"
+                      : "bg-black/5 dark:bg-white/5 border-border text-gray-400 hover:text-foreground"
+                  }`}
+                  title="Smart: matches multiple words in any order, ignores hyphens, and tolerates typos. Exact: strict literal matching."
+                >
+                  <span>{searchMatchMode === "smart" ? "Smart Match" : "Exact Only"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setInStockOnly((prev) => !prev)}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border font-semibold transition-all cursor-pointer ${
+                    inStockOnly
+                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
+                      : "bg-black/5 dark:bg-white/5 border-border text-gray-400 hover:text-foreground"
+                  }`}
+                  title="Hide out-of-stock products from search results"
+                >
+                  <span>In Stock</span>
+                </button>
+              </div>
+
+              <select
+                value={searchSortBy}
+                onChange={(e) => setSearchSortBy(e.target.value as PosSearchSortBy)}
+                aria-label="Sort products"
+                className="bg-black/5 dark:bg-white/5 border border-border rounded-lg px-2 py-1 text-[11px] font-semibold text-gray-400 hover:text-foreground outline-none focus:border-brand-500 cursor-pointer"
+              >
+                <option value="relevance">Sort: Relevance</option>
+                <option value="name_asc">Sort: Name A-Z</option>
+                <option value="price_asc">Sort: Price Low-High</option>
+                <option value="price_desc">Sort: Price High-Low</option>
+                <option value="stock_desc">Sort: Highest Stock</option>
+              </select>
+            </div>
+
+            {/* Recent Searches Quick-Pick (when focused & query is empty) */}
+            {isSearchFocused && !searchTerm.trim() && recentSearches.length > 0 && (
+              <div className="flex items-center gap-1.5 flex-wrap pt-0.5 text-[11px]">
+                <span className="text-gray-400 font-semibold flex items-center gap-1">
+                  <History className="w-3 h-3" />
+                  Recent:
+                </span>
+                {recentSearches.map((term) => (
+                  <button
+                    key={term}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setSearchTerm(term);
+                      setHighlightedIndex(0);
+                    }}
+                    className="px-2 py-0.5 rounded-md bg-black/5 dark:bg-white/5 hover:bg-brand-500/15 border border-border hover:border-brand-500/40 text-foreground font-medium transition-colors cursor-pointer"
+                  >
+                    {term}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={clearRecentSearches}
+                  className="ml-auto text-[10px] text-gray-400 hover:text-foreground underline cursor-pointer"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
 
             {/* Shift Closed Warning Banner */}
             {!activeShift && (
@@ -3203,26 +3384,95 @@ export function PosTerminalClient({
                 Loading products...
               </div>
             ) : filteredProducts.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-48 text-center p-4">
+              <div className="flex flex-col items-center justify-center h-56 text-center p-4">
                 <Package className="w-10 h-10 text-gray-400 mb-2 opacity-40" />
                 <h4 className="text-sm font-bold text-foreground">No Products Found</h4>
                 <p className="text-[11px] text-gray-400 max-w-xs mt-1">
                   {searchTerm
-                    ? `No product matches "${searchTerm}".`
+                    ? `No product matches "${searchTerm}"${inStockOnly ? " (with In Stock filter on)" : ""}.`
                     : "No products in this category."}
                 </p>
-                {canManageStock && !isWooConnected && searchTerm && (
-                  <button
-                    type="button"
-                    onClick={() => setIsStockModalOpen(true)}
-                    className="mt-3 px-3 py-1.5 bg-brand-500 hover:bg-brand-400 text-brand-900 font-bold rounded-xl text-xs transition-colors"
-                  >
-                    Add Product "{searchTerm}"
-                  </button>
+
+                {searchOutput.suggestions.length > 0 && (
+                  <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+                    <span className="text-[11px] text-gray-400">Did you mean:</span>
+                    {searchOutput.suggestions.map((sug) => (
+                      <button
+                        key={sug}
+                        type="button"
+                        onClick={() => {
+                          setSearchTerm(sug);
+                          setHighlightedIndex(0);
+                          searchInputRef.current?.focus();
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-brand-500/15 hover:bg-brand-500/25 border border-brand-500/40 text-brand-500 font-bold text-xs transition-colors cursor-pointer"
+                      >
+                        {sug}
+                      </button>
+                    ))}
+                  </div>
                 )}
+
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                  {inStockOnly && (
+                    <button
+                      type="button"
+                      onClick={() => setInStockOnly(false)}
+                      className="px-3 py-1.5 rounded-xl border border-border bg-black/5 dark:bg-white/5 hover:bg-black/10 text-foreground font-bold text-xs transition-colors cursor-pointer"
+                    >
+                      Show Out-of-Stock
+                    </button>
+                  )}
+                  {searchMatchMode === "exact" && searchTerm && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchMatchMode("smart")}
+                      className="px-3 py-1.5 rounded-xl border border-brand-500/40 bg-brand-500/10 hover:bg-brand-500/20 text-brand-500 font-bold text-xs transition-colors cursor-pointer"
+                    >
+                      Try Smart Search
+                    </button>
+                  )}
+                  {canManageStock && !isWooConnected && searchTerm && (
+                    <button
+                      type="button"
+                      onClick={() => setIsStockModalOpen(true)}
+                      className="px-3 py-1.5 bg-brand-500 hover:bg-brand-400 text-brand-900 font-bold rounded-xl text-xs transition-colors cursor-pointer"
+                    >
+                      Add Product "{searchTerm}"
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="space-y-1.5">
+                {searchTerm.trim() && (searchOutput.suggestions.length > 0 || searchOutput.hasPartialMatches) && (
+                  <div className="px-2.5 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-amber-500 font-semibold">
+                      {searchOutput.hasPartialMatches
+                        ? "Showing closest partial matches"
+                        : "Showing close matches"}
+                    </span>
+                    {searchOutput.suggestions.length > 0 && (
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <span className="text-gray-400">Try:</span>
+                        {searchOutput.suggestions.map((sug) => (
+                          <button
+                            key={sug}
+                            type="button"
+                            onClick={() => {
+                              setSearchTerm(sug);
+                              setHighlightedIndex(0);
+                            }}
+                            className="font-bold text-brand-500 hover:underline cursor-pointer"
+                          >
+                            {sug}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {filteredProducts.map((p, idx) => {
                   const inCartItem = cart.find((c) => c.id === p.id);
                   const isOutOfStock = p.quantity <= 0;
@@ -3232,6 +3482,13 @@ export function PosTerminalClient({
                   return (
                     <button
                       key={p.id}
+                      ref={(el) => {
+                        if (el) {
+                          productRowRefs.current.set(p.id, el);
+                        } else {
+                          productRowRefs.current.delete(p.id);
+                        }
+                      }}
                       type="button"
                       onClick={() => {
                         if (!activeShift) {
@@ -3242,6 +3499,7 @@ export function PosTerminalClient({
                         }
                         const added = addToCart(p, 1);
                         if (added) {
+                          if (searchTerm.trim()) recordRecentSearch(searchTerm);
                           playScanSound("beep");
                         }
                       }}
@@ -3259,16 +3517,26 @@ export function PosTerminalClient({
                     >
                       {/* Product Info */}
                       <div className="flex-1 min-w-0 pr-1">
-                        <h4 className="font-bold text-foreground text-xs leading-snug truncate" title={p.item_name}>
-                          {p.item_name}
+                        <h4 className="font-bold text-foreground text-xs leading-snug break-words">
+                          <HighlightedText text={p.item_name} query={searchTerm} />
                         </h4>
                         <div className="flex items-center gap-1.5 mt-0.5 text-[10px]">
                           <span className="font-mono font-semibold text-brand-600 dark:text-brand-400 truncate">
-                            {p.sku}
+                            <HighlightedText text={p.sku} query={searchTerm} />
                           </span>
+                          {p.brand && (
+                            <span className="text-gray-400 font-semibold truncate">
+                              • <HighlightedText text={p.brand} query={searchTerm} />
+                            </span>
+                          )}
                           <span className="text-gray-400 truncate">
-                            • {p.category}
+                            • <HighlightedText text={p.category} query={searchTerm} />
                           </span>
+                          {isHighlighted && (
+                            <span className="hidden sm:inline text-[9px] font-bold text-brand-500 ml-auto shrink-0">
+                              ↵ Add
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -3538,10 +3806,7 @@ export function PosTerminalClient({
       {/* Line Item Special Discount Modal */}
       <ItemDiscountModal
         isOpen={isItemDiscountModalOpen}
-        onClose={() => {
-          setIsItemDiscountModalOpen(false);
-          setDiscountingItem(null);
-        }}
+        onClose={handleCloseItemDiscountModal}
         item={discountingItem}
         onApplyDiscount={handleApplyItemDiscount}
         isCashier={isCashier}
@@ -3755,12 +4020,7 @@ export function PosTerminalClient({
             {/* Menu Actions List */}
             <div className="p-3 sm:p-4 overflow-y-auto space-y-2">
               {/* Live Date & Time in Mobile Drawer */}
-              {currentTime && (
-                <div className="flex items-center justify-between py-2 px-1 text-xs select-none border-b border-border/50 mb-1">
-                  <span className="text-muted-foreground font-medium">{formattedDate}</span>
-                  <span className="text-foreground font-bold tabular-nums">{formattedTime}</span>
-                </div>
-              )}
+              <PosLiveClock variant="drawer" />
 
               {/* Switch Business for Multi-Business Cashier on Mobile */}
               {shouldShowBusinessSwitcher && (

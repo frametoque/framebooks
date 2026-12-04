@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Percent, DollarSign, X, Check, Tag, ShieldCheck } from "lucide-react";
 import { CartItem } from "@/app/(dashboard)/pos/actions/sales";
 
@@ -23,31 +23,63 @@ export function ItemDiscountModal({
   const [discountVal, setDiscountVal] = useState<string>("0");
   const [reason, setReason] = useState<string>("");
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const onApplyRef = useRef(onApplyDiscount);
+  onApplyRef.current = onApplyDiscount;
+
+  // Initialize form fields ONLY when the modal opens or target item changes
+  const itemId = item?.id ?? null;
   useEffect(() => {
     if (item && isOpen) {
       setDiscountType(item.discountType || 'percent');
       setDiscountVal(item.discount ? item.discount.toString() : "0");
       setReason(item.discountReason || "");
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, itemId]);
+
+  const submitDiscount = useCallback(() => {
+    if (!item) return;
+    const rawVal = parseFloat(discountVal);
+    const safeVal = Number.isFinite(rawVal) && rawVal > 0 ? rawVal : 0;
+    const clampedVal =
+      discountType === "percent"
+        ? Math.min(100, safeVal)
+        : Math.min(item.price, safeVal);
+    onApplyRef.current(item.id, clampedVal, discountType, reason.trim() || undefined);
+    onCloseRef.current();
+  }, [item, discountVal, discountType, reason]);
+
+  useEffect(() => {
+    if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen) {
+      if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === "Enter" && !e.shiftKey) {
+        const active = document.activeElement as HTMLElement | null;
+        if (active?.dataset?.noEnterSubmit === "true") return;
+        if (active?.tagName === "BUTTON" && (active as HTMLButtonElement).type === "submit") {
+          return;
+        }
+        e.preventDefault();
+        submitDiscount();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [item, isOpen, onClose]);
+  }, [isOpen, submitDiscount]);
 
   if (!isOpen || !item) return null;
 
   const handleApply = (e: React.FormEvent) => {
     e.preventDefault();
-    const val = parseFloat(discountVal) || 0;
-    onApplyDiscount(item.id, val, discountType, reason.trim() || undefined);
-    onClose();
+    submitDiscount();
   };
 
   const handleRemove = () => {
@@ -154,6 +186,7 @@ export function ItemDiscountModal({
               step="any"
               value={discountVal}
               onChange={(e) => setDiscountVal(e.target.value)}
+              onFocus={(e) => e.target.select()}
               className="w-full px-4 py-2.5 bg-black/5 dark:bg-white/5 border border-border rounded-xl text-sm font-bold text-foreground focus:outline-none focus:border-brand-500"
               autoFocus
             />
@@ -193,6 +226,7 @@ export function ItemDiscountModal({
             {item.discount ? (
               <button
                 type="button"
+                data-no-enter-submit="true"
                 onClick={handleRemove}
                 className="py-2.5 px-3 text-red-500 hover:bg-red-500/10 rounded-xl text-xs font-bold transition-colors cursor-pointer"
               >
@@ -203,6 +237,7 @@ export function ItemDiscountModal({
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                data-no-enter-submit="true"
                 onClick={onClose}
                 className="py-2.5 px-4 border border-border text-gray-400 hover:text-foreground rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
               >

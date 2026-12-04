@@ -377,7 +377,7 @@ export async function checkoutPosOrderAction(payload: CheckoutPayload, shiftId?:
         const mov = stockMovements[i];
         const reqItem = payload.items[i];
         const itemRows = await trx`
-          SELECT id, item_name, quantity, sku, selling_price, unit_price
+          SELECT id, item_name, quantity, sku, selling_price
           FROM inventory
           WHERE id::text = ${String(mov.inventoryId)} AND tenant_id::text = ${String(tenantId)}
           FOR UPDATE
@@ -397,7 +397,7 @@ export async function checkoutPosOrderAction(payload: CheckoutPayload, shiftId?:
           );
         }
 
-        const dbPrice = Number(currentItem.selling_price ?? currentItem.unit_price ?? reqItem.price ?? 0);
+        const dbPrice = Number(currentItem.selling_price ?? reqItem.price ?? 0);
         const requestedPrice = Number(reqItem.price);
         const finalPrice =
           Number.isFinite(requestedPrice) && requestedPrice >= 0 && (canApplyDiscount || Math.abs(requestedPrice - dbPrice) < 0.01)

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { History, Search, RefreshCw, X, Receipt, RotateCcw, Ban, CheckCircle2, AlertTriangle, Camera, Pencil } from "lucide-react";
+import { History, Search, RefreshCw, X, Receipt, RotateCcw, Ban, CheckCircle2, AlertTriangle, ScanBarcode, Pencil } from "lucide-react";
 import { loadPosOrdersAction, refundPosOrderAction, voidPosOrderAction } from "@/app/(dashboard)/pos/actions/sales";
 import { ReceiptModal } from "./ReceiptModal";
 import { EditOrderModal } from "./EditOrderModal";
@@ -184,7 +184,7 @@ export function OrderHistoryModal({
             className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-500/30 bg-sky-500/10 text-xs font-semibold text-sky-400 hover:bg-sky-500/20 transition-colors"
             title="Scan invoice or receipt barcode using camera"
           >
-            <Camera className="w-3.5 h-3.5" />
+            <ScanBarcode className="w-3.5 h-3.5" />
             <span>Scan Barcode</span>
           </button>
           <button

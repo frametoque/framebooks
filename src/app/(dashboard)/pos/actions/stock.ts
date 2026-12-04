@@ -18,6 +18,11 @@ import {
   PosSettings
 } from "@/lib/pos/stock-service";
 import { seedFtDemoTenantStock } from "@/lib/pos/db-init";
+import {
+  PosMatchKind,
+  PosSearchMatchMode,
+  PosSearchSortBy,
+} from "@/lib/pos/search";
 import { logSystemAction } from "@/lib/logger";
 
 export async function loadStockSummaryAction() {
@@ -41,19 +46,33 @@ export async function loadStockSummaryAction() {
   }
 }
 
+export interface LoadStockProductsResult {
+  success: boolean;
+  error?: string;
+  items: StockItem[];
+  total: number;
+  suggestions?: string[];
+  hasFuzzyMatches?: boolean;
+  hasPartialMatches?: boolean;
+  matchKinds?: Record<number, PosMatchKind>;
+}
+
 export async function loadStockProductsAction(options?: {
   search?: string;
   category?: string;
   lowStockOnly?: boolean;
+  inStockOnly?: boolean;
+  matchMode?: PosSearchMatchMode;
+  sortBy?: PosSearchSortBy;
   limit?: number;
   offset?: number;
-}) {
+}): Promise<LoadStockProductsResult> {
   const perm = await requirePosPermission('stock.view');
   if (perm.error || !perm.context) {
     // Also allow cashiers with pos.use to load items for scanning and sales
     const posPerm = await requirePosPermission('pos.use');
     if (posPerm.error || !posPerm.context) {
-      return { success: false, error: perm.error || posPerm.error, items: [], total: 0 };
+      return { success: false, error: perm.error || posPerm.error || undefined, items: [], total: 0 };
     }
   }
 
