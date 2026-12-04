@@ -22,6 +22,17 @@ import { InvoiceRenderer } from "@/lib/invoice-layout/renderer";
 import { saveInvoiceLayout, getCustomFields, saveCustomField, uploadInvoiceLayoutAsset } from "../../../../actions/invoice-layouts";
 import { validateCompulsoryBlocks } from "@/lib/invoice-layout/compulsory-validator";
 import { normalizeCustomFieldBlockKeys, slugifyCustomFieldKey } from "@/lib/invoice-layout/custom-fields";
+import {
+  calculateDiagonalResize,
+  calculateRowHeightFromTotalHeight,
+  getVisibleItemRowCount,
+  isGroupedItemColumnBlock,
+  isItemColumnBlock,
+  PX_PER_MM,
+  type DiagonalResizeResult,
+} from "@/lib/invoice-layout/resize";
+
+const ITEM_LIMIT_OPTIONS = Array.from({ length: 20 }, (_, i) => i + 1);
 
 interface BuilderClientProps {
   initialLayout?: any;
@@ -567,33 +578,94 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
       case "bank_branch":
         return { label: "Branch: ", showLabel: true };
       case "total_subtotal":
-        return { label: "Subtotal: ", showLabel: true, showCurrency: true };
+        return {
+          label: "Subtotal: ",
+          showLabel: true,
+          showCurrency: definition.theme.showCurrency !== false,
+          showCents: definition.theme.showCents !== false,
+        };
       case "total_discount":
-        return { label: "Discount: ", showLabel: true, showCurrency: true, showPrefix: true, prefix: "− " };
+        return {
+          label: "Discount: ",
+          showLabel: true,
+          showCurrency: definition.theme.showCurrency !== false,
+          showCents: definition.theme.showCents !== false,
+          showPrefix: true,
+          prefix: "− ",
+        };
       case "total_tax":
-        return { label: "Tax (8%): ", showLabel: true, showCurrency: true, showPrefix: true, prefix: "+ " };
+        return {
+          label: "Tax (8%): ",
+          showLabel: true,
+          showCurrency: definition.theme.showCurrency !== false,
+          showCents: definition.theme.showCents !== false,
+          showPrefix: true,
+          prefix: "+ ",
+        };
       case "total_advance":
-        return { label: "Advance Paid: ", showLabel: true, showCurrency: true, showPrefix: true, prefix: "− " };
+        return {
+          label: "Advance Paid: ",
+          showLabel: true,
+          showCurrency: definition.theme.showCurrency !== false,
+          showCents: definition.theme.showCents !== false,
+          showPrefix: true,
+          prefix: "− ",
+        };
       case "total_invoice":
-        return { label: "Total: ", showLabel: true, showCurrency: true };
+        return {
+          label: "Total: ",
+          showLabel: true,
+          showCurrency: definition.theme.showCurrency !== false,
+          showCents: definition.theme.showCents !== false,
+        };
       case "total_due":
-        return { label: "Balance Due: ", showLabel: true, showCurrency: true };
+        return {
+          label: "Balance Due: ",
+          showLabel: true,
+          showCurrency: definition.theme.showCurrency !== false,
+          showCents: definition.theme.showCents !== false,
+        };
       case "bill_to":
         return { label: "Bill To:" };
       case "amount_due_callout":
-        return { label: "Amount Due" };
+        return {
+          label: "Amount Due",
+          showCurrency: definition.theme.showCurrency !== false,
+          showCents: definition.theme.showCents !== false,
+        };
       case "signature":
         return { label: "Authorized Signature" };
       case "items_table":
-        return { striped: false, showHeader: true, showBorder: true, maxItems: null };
+        return {
+          striped: false,
+          showHeader: true,
+          showBorder: true,
+          maxItems: null,
+          showCurrency: definition.theme.showCurrency !== false,
+          showCents: definition.theme.showCents !== false,
+        };
       case "items_col_desc":
         return { headerLabel: "Description", showHeader: false, rowHeightMm: 8, maxItems: null };
       case "items_col_qty":
         return { headerLabel: "Qty", showHeader: false, rowHeightMm: 8, maxItems: null };
       case "items_col_price":
-        return { headerLabel: "Price", showHeader: false, rowHeightMm: 8, maxItems: null };
+        return {
+          headerLabel: "Price",
+          showHeader: false,
+          rowHeightMm: 8,
+          maxItems: null,
+          showCurrency: definition.theme.showCurrency !== false,
+          showCents: definition.theme.showCents !== false,
+        };
       case "items_col_amount":
-        return { headerLabel: "Total", showHeader: false, rowHeightMm: 8, maxItems: null };
+        return {
+          headerLabel: "Total",
+          showHeader: false,
+          rowHeightMm: 8,
+          maxItems: null,
+          showCurrency: definition.theme.showCurrency !== false,
+          showCents: definition.theme.showCents !== false,
+        };
       case "image_block":
         return { maxHeight: 80, maxWidth: 180 };
       case "custom_field":
@@ -626,14 +698,23 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
     });
   };
 
-  // Live update block width while resizing
-  const updateBlockWidthLive = (blockId: string, width: number) => {
+  // Live update block dimensions while resizing diagonally
+  const updateBlockResizeLive = (blockId: string, resize: DiagonalResizeResult) => {
     setDefinition((prev) => {
       const nextSections = prev.sections.map((sec) => ({
         ...sec,
         columns: sec.columns.map((col) => ({
           ...col,
-          blocks: col.blocks.map((b) => (b.id === blockId ? { ...b, width } : b)),
+          blocks: col.blocks.map((b) =>
+            b.id === blockId
+              ? {
+                  ...b,
+                  width: resize.width,
+                  ...(resize.height !== undefined ? { height: resize.height } : {}),
+                  ...(resize.props !== undefined ? { props: resize.props } : {}),
+                }
+              : b
+          ),
         })),
       }));
       return { ...prev, sections: nextSections };
@@ -708,24 +789,68 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
     window.addEventListener("mouseup", onMouseUp);
   };
 
-  // Mouse resize handler for block width
+  // Mouse diagonal resize handler for block width and height / row spacing
   const handleBlockResizeMouseDown = (e: React.MouseEvent, block: LayoutBlock) => {
     e.stopPropagation();
+    e.preventDefault();
     const startMouseX = e.clientX;
-    const startWidth = block.width ?? 80;
-    const pxPerMm = 3.779527559;
+    const startMouseY = e.clientY;
     const isLetter = definition.pageSize === "Letter";
     const paperWidth = isLetter ? 215.9 : 210;
+    const paperHeight = isLetter ? 279.4 : 297;
+
+    const handleEl = e.currentTarget as HTMLElement;
+    const blockEl = handleEl.parentElement as HTMLElement | null;
+    const blockRect = blockEl?.getBoundingClientRect();
+    const startWidth =
+      block.width ?? (blockRect ? blockRect.width / (PX_PER_MM * scale) : 80);
+    const startHeight = blockRect
+      ? blockRect.height / (PX_PER_MM * scale)
+      : (block.height ?? 20);
+
+    const headerSelector = block.type === "items_table" ? "[data-table-header]" : "[data-col-header]";
+    const headerEl = blockEl?.querySelector(headerSelector) as HTMLElement | null;
+    const headerHeightMm = headerEl
+      ? headerEl.getBoundingClientRect().height / (PX_PER_MM * scale)
+      : 0;
+
+    const visibleRowCount = getVisibleItemRowCount(
+      block,
+      definition.lineItemsLimit,
+      SAMPLE_INVOICE_DATA.items.length
+    );
 
     let hasResized = false;
+    let didResizeY = false;
 
     const onMouseMove = (moveEvent: MouseEvent) => {
-      const dwMm = (moveEvent.clientX - startMouseX) / (pxPerMm * scale);
-      let newWidth = Math.round((startWidth + dwMm) * 10) / 10;
-      newWidth = Math.max(25, Math.min(paperWidth - (block.x || 0), newWidth));
+      const dwPx = moveEvent.clientX - startMouseX;
+      const dhPx = moveEvent.clientY - startMouseY;
+      if (Math.abs(dhPx) > 2) {
+        didResizeY = true;
+      }
+      if (Math.abs(dwPx) > 1 || Math.abs(dhPx) > 1) {
+        hasResized = true;
+      }
 
-      hasResized = true;
-      updateBlockWidthLive(block.id, newWidth);
+      const dxMm = dwPx / (PX_PER_MM * scale);
+      const dyMm = dhPx / (PX_PER_MM * scale);
+
+      const resizeResult = calculateDiagonalResize({
+        block,
+        dxMm,
+        dyMm,
+        startWidthMm: startWidth,
+        startHeightMm: startHeight,
+        headerHeightMm,
+        visibleRowCount,
+        paperWidthMm: paperWidth,
+        paperHeightMm: paperHeight,
+        didResizeY,
+        pxPerMm: PX_PER_MM,
+      });
+
+      updateBlockResizeLive(block.id, resizeResult);
     };
 
     const onMouseUp = () => {
@@ -813,6 +938,81 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
     const newSections = [...definition.sections];
     newSections[selectedRowIndex].columns[selectedColIndex].blocks[selectedBlockIndex].width = roundedW;
     updateDefinitionWithHistory({ ...definition, sections: newSections });
+  };
+
+  const updateBlockHeight = (height: number | undefined) => {
+    if (!selectedBlock || selectedRowIndex < 0 || selectedColIndex < 0 || selectedBlockIndex < 0) return;
+    const blk = selectedBlock as LayoutBlock;
+    const newSections = [...definition.sections];
+    const target = newSections[selectedRowIndex].columns[selectedColIndex].blocks[selectedBlockIndex];
+
+    if (isGroupedItemColumnBlock(blk) || blk.type === "items_table") {
+      if (height === undefined || height <= 0) return;
+      const visibleRows = getVisibleItemRowCount(
+        blk,
+        definition.lineItemsLimit,
+        SAMPLE_INVOICE_DATA.items.length
+      );
+      const nextRowHeight = calculateRowHeightFromTotalHeight(height, visibleRows);
+      target.props = { ...(target.props || {}), rowHeightMm: nextRowHeight };
+      updateDefinitionWithHistory({ ...definition, sections: newSections });
+      return;
+    }
+
+    target.height = height !== undefined ? Math.round(height * 10) / 10 : undefined;
+    if (isItemColumnBlock(blk) && blk.props?.itemIndex !== undefined && target.height !== undefined) {
+      target.props = { ...(target.props || {}), rowHeightMm: target.height };
+    }
+    updateDefinitionWithHistory({ ...definition, sections: newSections });
+  };
+
+  const applyRowHeightToAllItemColumns = (rowHeightMm: number) => {
+    const nextSections = definition.sections.map((sec) => ({
+      ...sec,
+      columns: sec.columns.map((col) => ({
+        ...col,
+        blocks: col.blocks.map((b) =>
+          isGroupedItemColumnBlock(b)
+            ? { ...b, props: { ...(b.props || {}), rowHeightMm } }
+            : b
+        ),
+      })),
+    }));
+    updateDefinitionWithHistory({ ...definition, sections: nextSections });
+    setSuccessMsg(`Applied ${rowHeightMm} mm row spacing to all item columns.`);
+    setTimeout(() => setSuccessMsg(null), 3000);
+  };
+
+  const updateDocumentCurrencyDisplay = (field: "showCurrency" | "showCents", value: boolean) => {
+    const currencyBlockTypes = new Set([
+      "items_table",
+      "items_col_price",
+      "items_col_amount",
+      "totals_summary",
+      "amount_due_callout",
+      "total_subtotal",
+      "total_discount",
+      "total_tax",
+      "total_advance",
+      "total_invoice",
+      "total_due",
+    ]);
+    const nextSections = definition.sections.map((sec) => ({
+      ...sec,
+      columns: sec.columns.map((col) => ({
+        ...col,
+        blocks: col.blocks.map((b) =>
+          currencyBlockTypes.has(b.type)
+            ? { ...b, props: { ...(b.props || {}), [field]: value } }
+            : b
+        ),
+      })),
+    }));
+    updateDefinitionWithHistory({
+      ...definition,
+      theme: { ...definition.theme, [field]: value },
+      sections: nextSections,
+    });
   };
 
   const handleDuplicateBlock = () => {
@@ -927,7 +1127,8 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
   };
 
   const splitColumnIntoLines = (colBlock: LayoutBlock) => {
-    const limit = definition.lineItemsLimit && definition.lineItemsLimit > 0 ? definition.lineItemsLimit : 3;
+    const rawLimit = colBlock.props?.maxItems ?? definition.lineItemsLimit;
+    const limit = rawLimit && rawLimit > 0 ? rawLimit : 3;
     const rowHeight = colBlock.props?.rowHeightMm ? Number(colBlock.props.rowHeightMm) : 8;
     const newBlocks: LayoutBlock[] = [];
 
@@ -967,7 +1168,6 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
   };
 
   const splitAllColumnsIntoLines = () => {
-    const limit = definition.lineItemsLimit && definition.lineItemsLimit > 0 ? definition.lineItemsLimit : 3;
     let anySplit = false;
 
     const newSections = definition.sections.map((section) => ({
@@ -977,6 +1177,8 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
         blocks: col.blocks.flatMap((b) => {
           if (["items_col_desc", "items_col_qty", "items_col_price", "items_col_amount"].includes(b.type) && b.props?.itemIndex === undefined) {
             anySplit = true;
+            const rawLimit = b.props?.maxItems ?? definition.lineItemsLimit;
+            const limit = rawLimit && rawLimit > 0 ? rawLimit : 3;
             const rowHeight = b.props?.rowHeightMm ? Number(b.props.rowHeightMm) : 8;
             const list: LayoutBlock[] = [];
             for (let i = 0; i < limit; i++) {
@@ -1005,7 +1207,7 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
 
     if (anySplit) {
       updateDefinitionWithHistory({ ...definition, sections: newSections });
-      setSuccessMsg(`All item columns split into ${limit} individual draggable line items.`);
+      setSuccessMsg("All item columns split into individual draggable line items.");
       setTimeout(() => setSuccessMsg(null), 3500);
     }
   };
@@ -1589,6 +1791,7 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
 
           {/* Invoice Document Paper Canvas with Photoshop Drag & Drop */}
           <InvoiceRenderer
+            className="no-frost"
             paperRef={paperRef}
             layout={definition}
             invoice={SAMPLE_INVOICE_DATA}
@@ -1817,7 +2020,7 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
                   className="w-full bg-card/40 hover:bg-card/60 border border-border rounded-xl px-3 py-2 text-foreground focus:border-brand-500 outline-none transition-colors cursor-pointer text-xs"
                 >
                   <option value="unlimited">Unlimited (flexible multi-page)</option>
-                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 18, 20].map((num) => (
+                  {ITEM_LIMIT_OPTIONS.map((num) => (
                     <option key={num} value={num}>
                       Fixed {num} Line Item{num > 1 ? "s" : ""}
                     </option>
@@ -1888,6 +2091,28 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
                   }
                   className="w-full bg-card/40 hover:bg-card/60 border border-border rounded-xl px-3 py-2 text-foreground focus:border-brand-500 outline-none transition-colors"
                 />
+              </div>
+
+              <div className="p-3 bg-muted/30 border border-border rounded-2xl space-y-2">
+                <label className="font-bold text-foreground block">Currency & Number Format</label>
+                <label className="flex items-center gap-2 cursor-pointer text-xs">
+                  <input
+                    type="checkbox"
+                    checked={definition.theme.showCurrency !== false}
+                    onChange={(e) => updateDocumentCurrencyDisplay("showCurrency", e.target.checked)}
+                    className="rounded border-border text-brand-500"
+                  />
+                  <span className="font-medium text-foreground">Show Currency Symbol (Rs.)</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer text-xs">
+                  <input
+                    type="checkbox"
+                    checked={definition.theme.showCents !== false}
+                    onChange={(e) => updateDocumentCurrencyDisplay("showCents", e.target.checked)}
+                    className="rounded border-border text-brand-500"
+                  />
+                  <span className="font-medium text-foreground">Show Cents / Decimals (.00)</span>
+                </label>
               </div>
 
             </div>
@@ -2008,7 +2233,7 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
 
                     {(selectedBlock as LayoutBlock).x !== undefined ? (
                       <div className="space-y-2.5">
-                        <div className="grid grid-cols-3 gap-2">
+                        <div className="grid grid-cols-2 gap-2">
                           <div>
                             <label className="text-[10px] font-semibold text-muted-foreground block mb-1">X (mm)</label>
                             <input
@@ -2038,10 +2263,49 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
                             <input
                               type="number"
                               step="0.1"
-                              min={10}
+                              min={8}
                               max={210}
                               value={(selectedBlock as LayoutBlock).width ?? 80}
                               onChange={(e) => updateBlockWidth(parseFloat(e.target.value) || 80)}
+                              className="w-full bg-card/40 hover:bg-card/60 focus:bg-card/60 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] font-semibold text-muted-foreground block mb-1">
+                              {isGroupedItemColumnBlock(selectedBlock as LayoutBlock) || (selectedBlock as LayoutBlock).type === "items_table"
+                                ? "Rows Height (mm)"
+                                : "Height (mm)"}
+                            </label>
+                            <input
+                              type="number"
+                              step="0.1"
+                              min={2}
+                              max={290}
+                              placeholder="Auto"
+                              value={
+                                isGroupedItemColumnBlock(selectedBlock as LayoutBlock) || (selectedBlock as LayoutBlock).type === "items_table"
+                                  ? Math.round(
+                                      getVisibleItemRowCount(
+                                        selectedBlock as LayoutBlock,
+                                        definition.lineItemsLimit,
+                                        SAMPLE_INVOICE_DATA.items.length
+                                      ) *
+                                        Number((selectedBlock as LayoutBlock).props?.rowHeightMm ?? 8) *
+                                        10
+                                    ) / 10
+                                  : ((selectedBlock as LayoutBlock).height ?? "")
+                              }
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                if (raw === "") {
+                                  updateBlockHeight(undefined);
+                                  return;
+                                }
+                                const parsed = parseFloat(raw);
+                                if (!Number.isNaN(parsed) && parsed > 0) {
+                                  updateBlockHeight(parsed);
+                                }
+                              }}
                               className="w-full bg-card/40 hover:bg-card/60 focus:bg-card/60 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
                             />
                           </div>
@@ -2779,19 +3043,78 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
                       </div>
                     )}
 
-                    {/* 5. Amount Due Callout */}
+                    {/* 5. Amount Due Callout & Totals Summary */}
                     {(selectedBlock as LayoutBlock).type === "amount_due_callout" && (
-                      <div className="space-y-2">
-                        <label className="font-semibold text-foreground block mb-1">
-                          Callout Title / Label
+                      <div className="space-y-2.5">
+                        <div>
+                          <label className="font-semibold text-foreground block mb-1">
+                            Callout Title / Label
+                          </label>
+                          <input
+                            type="text"
+                            value={(selectedBlock as LayoutBlock).props?.label ?? ""}
+                            onChange={(e) => updateBlockProps({ label: e.target.value })}
+                            placeholder="e.g. Amount Due"
+                            className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
+                          />
+                        </div>
+                        <label className="flex items-center gap-2 cursor-pointer text-xs">
+                          <input
+                            type="checkbox"
+                            checked={
+                              (selectedBlock as LayoutBlock).props?.showCurrency !== undefined
+                                ? (selectedBlock as LayoutBlock).props?.showCurrency !== false
+                                : definition.theme.showCurrency !== false
+                            }
+                            onChange={(e) => updateBlockProps({ showCurrency: e.target.checked })}
+                            className="rounded border-border text-brand-500"
+                          />
+                          <span className="font-medium text-foreground">Include Currency Symbol (e.g. Rs.)</span>
                         </label>
-                        <input
-                          type="text"
-                          value={(selectedBlock as LayoutBlock).props?.label ?? ""}
-                          onChange={(e) => updateBlockProps({ label: e.target.value })}
-                          placeholder="e.g. Amount Due"
-                          className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
-                        />
+                        <label className="flex items-center gap-2 cursor-pointer text-xs">
+                          <input
+                            type="checkbox"
+                            checked={
+                              (selectedBlock as LayoutBlock).props?.showCents !== undefined
+                                ? (selectedBlock as LayoutBlock).props?.showCents !== false
+                                : definition.theme.showCents !== false
+                            }
+                            onChange={(e) => updateBlockProps({ showCents: e.target.checked })}
+                            className="rounded border-border text-brand-500"
+                          />
+                          <span className="font-medium text-foreground">Show Cents / Decimals (.00)</span>
+                        </label>
+                      </div>
+                    )}
+
+                    {(selectedBlock as LayoutBlock).type === "totals_summary" && (
+                      <div className="space-y-2">
+                        <label className="flex items-center gap-2 cursor-pointer text-xs">
+                          <input
+                            type="checkbox"
+                            checked={
+                              (selectedBlock as LayoutBlock).props?.showCurrency !== undefined
+                                ? (selectedBlock as LayoutBlock).props?.showCurrency !== false
+                                : definition.theme.showCurrency !== false
+                            }
+                            onChange={(e) => updateBlockProps({ showCurrency: e.target.checked })}
+                            className="rounded border-border text-brand-500"
+                          />
+                          <span className="font-medium text-foreground">Include Currency Symbol (e.g. Rs.)</span>
+                        </label>
+                        <label className="flex items-center gap-2 cursor-pointer text-xs">
+                          <input
+                            type="checkbox"
+                            checked={
+                              (selectedBlock as LayoutBlock).props?.showCents !== undefined
+                                ? (selectedBlock as LayoutBlock).props?.showCents !== false
+                                : definition.theme.showCents !== false
+                            }
+                            onChange={(e) => updateBlockProps({ showCents: e.target.checked })}
+                            className="rounded border-border text-brand-500"
+                          />
+                          <span className="font-medium text-foreground">Show Cents / Decimals (.00)</span>
+                        </label>
                       </div>
                     )}
 
@@ -2841,11 +3164,31 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
                           <label className="flex items-center gap-2 cursor-pointer text-xs">
                             <input
                               type="checkbox"
-                              checked={(selectedBlock as LayoutBlock).props?.showCurrency !== false}
+                              checked={
+                                (selectedBlock as LayoutBlock).props?.showCurrency !== undefined
+                                  ? (selectedBlock as LayoutBlock).props?.showCurrency !== false
+                                  : definition.theme.showCurrency !== false
+                              }
                               onChange={(e) => updateBlockProps({ showCurrency: e.target.checked })}
                               className="rounded border-border text-brand-500"
                             />
                             <span className="font-medium text-foreground">Include Currency Symbol (e.g. Rs.)</span>
+                          </label>
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                          <label className="flex items-center gap-2 cursor-pointer text-xs">
+                            <input
+                              type="checkbox"
+                              checked={
+                                (selectedBlock as LayoutBlock).props?.showCents !== undefined
+                                  ? (selectedBlock as LayoutBlock).props?.showCents !== false
+                                  : definition.theme.showCents !== false
+                              }
+                              onChange={(e) => updateBlockProps({ showCents: e.target.checked })}
+                              className="rounded border-border text-brand-500"
+                            />
+                            <span className="font-medium text-foreground">Show Cents / Decimals (.00)</span>
                           </label>
                         </div>
 
@@ -2937,14 +3280,46 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
                           />
                           <span className="font-medium text-foreground">Alternating / Striped Rows</span>
                         </label>
+                        <label className="flex items-center gap-2 cursor-pointer text-xs">
+                          <input
+                            type="checkbox"
+                            checked={
+                              (selectedBlock as LayoutBlock).props?.showCurrency !== undefined
+                                ? (selectedBlock as LayoutBlock).props?.showCurrency !== false
+                                : definition.theme.showCurrency !== false
+                            }
+                            onChange={(e) => updateBlockProps({ showCurrency: e.target.checked })}
+                            className="rounded border-border text-brand-500"
+                          />
+                          <span className="font-medium text-foreground">Include Currency Symbol (e.g. Rs.)</span>
+                        </label>
+                        <label className="flex items-center gap-2 cursor-pointer text-xs">
+                          <input
+                            type="checkbox"
+                            checked={
+                              (selectedBlock as LayoutBlock).props?.showCents !== undefined
+                                ? (selectedBlock as LayoutBlock).props?.showCents !== false
+                                : definition.theme.showCents !== false
+                            }
+                            onChange={(e) => updateBlockProps({ showCents: e.target.checked })}
+                            className="rounded border-border text-brand-500"
+                          />
+                          <span className="font-medium text-foreground">Show Cents / Decimals (.00)</span>
+                        </label>
                         <div>
                           <label className="font-semibold text-foreground block mb-1 text-xs">Row Height (mm)</label>
                           <input
                             type="number"
-                            min={5}
-                            max={30}
+                            step="0.1"
+                            min={2}
+                            max={50}
                             value={(selectedBlock as LayoutBlock).props?.rowHeightMm ?? 8}
-                            onChange={(e) => updateBlockProps({ rowHeightMm: Number(e.target.value) || 8 })}
+                            onChange={(e) => {
+                              const parsed = parseFloat(e.target.value);
+                              if (!Number.isNaN(parsed) && parsed > 0) {
+                                updateBlockProps({ rowHeightMm: parsed });
+                              }
+                            }}
                             className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
                           />
                         </div>
@@ -2966,7 +3341,7 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
                             <option value="inherit">
                               Inherit Layout Limit ({definition.lineItemsLimit ? `${definition.lineItemsLimit} items` : "Unlimited"})
                             </option>
-                            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 18, 20].map((num) => (
+                            {ITEM_LIMIT_OPTIONS.map((num) => (
                               <option key={num} value={num}>
                                 Show max {num} item{num > 1 ? "s" : ""}
                               </option>
@@ -3000,7 +3375,7 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
                                 onChange={(e) => updateBlockProps({ itemIndex: Number(e.target.value) })}
                                 className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
                               >
-                                {Array.from({ length: Math.max(10, Number(definition.lineItemsLimit) || 5) }).map((_, i) => (
+                                {Array.from({ length: Math.max(20, Number(definition.lineItemsLimit) || 20) }).map((_, i) => (
                                   <option key={i} value={i}>
                                     Line Item {i + 1}
                                   </option>
@@ -3023,7 +3398,10 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
                                 className="w-full py-1.5 px-3 bg-brand-500 hover:bg-brand-400 text-brand-900 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
                               >
                                 <Scissors className="w-3.5 h-3.5" />
-                                <span>Split into Separate Lines ({definition.lineItemsLimit || 3} blocks)</span>
+                                <span>
+                                  Split into Separate Lines (
+                                  {(selectedBlock as LayoutBlock).props?.maxItems ?? definition.lineItemsLimit ?? 3} blocks)
+                                </span>
                               </button>
                             </div>
 
@@ -3057,15 +3435,43 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
                               </div>
                             )}
                             <div>
-                              <label className="font-semibold text-foreground block mb-1 text-xs">Row Spacing / Height (mm)</label>
+                              <div className="flex items-center justify-between mb-1">
+                                <label className="font-semibold text-foreground text-xs">Row Spacing / Height (mm)</label>
+                                <span className="text-[10px] text-muted-foreground font-mono">
+                                  {getVisibleItemRowCount(
+                                    selectedBlock as LayoutBlock,
+                                    definition.lineItemsLimit,
+                                    SAMPLE_INVOICE_DATA.items.length
+                                  )}{" "}
+                                  rows
+                                </span>
+                              </div>
                               <input
                                 type="number"
-                                min={4}
-                                max={30}
+                                step="0.1"
+                                min={2}
+                                max={50}
                                 value={(selectedBlock as LayoutBlock).props?.rowHeightMm ?? 8}
-                                onChange={(e) => updateBlockProps({ rowHeightMm: Number(e.target.value) || 8 })}
+                                onChange={(e) => {
+                                  const parsed = parseFloat(e.target.value);
+                                  if (!Number.isNaN(parsed) && parsed > 0) {
+                                    updateBlockProps({ rowHeightMm: parsed });
+                                  }
+                                }}
                                 className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
                               />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  applyRowHeightToAllItemColumns(
+                                    Number((selectedBlock as LayoutBlock).props?.rowHeightMm ?? 8)
+                                  )
+                                }
+                                className="mt-1.5 w-full py-1 px-2 rounded-lg border border-border bg-card/40 hover:bg-card/70 text-[10px] font-semibold text-foreground transition-colors cursor-pointer"
+                                title="Match Qty, Price, and Amount columns to this exact row spacing"
+                              >
+                                Apply {Number((selectedBlock as LayoutBlock).props?.rowHeightMm ?? 8)}mm to all item columns
+                              </button>
                             </div>
                             <div>
                               <label className="font-semibold text-foreground block mb-1 text-xs">Items Display Limit</label>
@@ -3085,13 +3491,45 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
                                 <option value="inherit">
                                   Inherit Layout Limit ({definition.lineItemsLimit ? `${definition.lineItemsLimit} items` : "Unlimited"})
                                 </option>
-                                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 18, 20].map((num) => (
+                                {ITEM_LIMIT_OPTIONS.map((num) => (
                                   <option key={num} value={num}>
                                     Show max {num} item{num > 1 ? "s" : ""}
                                   </option>
                                 ))}
                               </select>
                             </div>
+                          </div>
+                        )}
+
+                        {((selectedBlock as LayoutBlock).type === "items_col_price" ||
+                          (selectedBlock as LayoutBlock).type === "items_col_amount") && (
+                          <div className="space-y-2 pt-2 border-t border-border/60">
+                            <label className="flex items-center gap-2 cursor-pointer text-xs">
+                              <input
+                                type="checkbox"
+                                checked={
+                                  (selectedBlock as LayoutBlock).props?.showCurrency !== undefined
+                                    ? (selectedBlock as LayoutBlock).props?.showCurrency !== false
+                                    : definition.theme.showCurrency !== false
+                                }
+                                onChange={(e) => updateBlockProps({ showCurrency: e.target.checked })}
+                                className="rounded border-border text-brand-500"
+                              />
+                              <span className="font-medium text-foreground">Include Currency Symbol (e.g. Rs.)</span>
+                            </label>
+                            <label className="flex items-center gap-2 cursor-pointer text-xs">
+                              <input
+                                type="checkbox"
+                                checked={
+                                  (selectedBlock as LayoutBlock).props?.showCents !== undefined
+                                    ? (selectedBlock as LayoutBlock).props?.showCents !== false
+                                    : definition.theme.showCents !== false
+                                }
+                                onChange={(e) => updateBlockProps({ showCents: e.target.checked })}
+                                className="rounded border-border text-brand-500"
+                              />
+                              <span className="font-medium text-foreground">Show Cents / Decimals (.00)</span>
+                            </label>
                           </div>
                         )}
                       </div>

@@ -332,43 +332,17 @@ export default function InvoiceLayoutTab({ canManage: initialCanManage = true, i
               {/* Right: Title, Selector Buttons, Edit Buttons & Actions */}
               <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
                 <div>
-                  {/* Title & Status Badge */}
-                  <div className="flex items-start justify-between gap-2 mb-1.5">
-                    <div className="min-w-0 flex-1">
-                      <h3 className="font-bold text-base sm:text-lg text-foreground truncate" title="Standard Classic">
-                        Standard Classic
-                      </h3>
-                    </div>
-
-                    {/* Status Badge */}
-                    <div className="shrink-0">
-                      {standardStatus === "all" && (
-                        <span className="text-[10px] sm:text-[11px] font-bold text-brand-500 bg-brand-500/10 border border-brand-500/25 px-2.5 py-0.5 rounded-full inline-block">
-                          ALL
-                        </span>
-                      )}
-                      {standardStatus === "invoice" && (
-                        <span className="text-[10px] sm:text-[11px] font-bold text-blue-500 bg-blue-500/10 border border-blue-500/25 px-2.5 py-0.5 rounded-full inline-block">
-                          Invoice Only
-                        </span>
-                      )}
-                      {standardStatus === "quotation" && (
-                        <span className="text-[10px] sm:text-[11px] font-bold text-purple-500 bg-purple-500/10 border border-purple-500/25 px-2.5 py-0.5 rounded-full inline-block">
-                          Quotation Only
-                        </span>
-                      )}
-                      {standardStatus === "off" && (
-                        <span className="text-[10px] sm:text-[11px] font-semibold text-muted-foreground bg-muted/60 border border-border px-2.5 py-0.5 rounded-full inline-block">
-                          Off
-                        </span>
-                      )}
-                    </div>
+                  {/* Title */}
+                  <div className="mb-1.5">
+                    <h3 className="font-bold text-base sm:text-lg text-foreground truncate" title="Standard Classic">
+                      Standard Classic
+                    </h3>
                   </div>
 
                   {/* Selector Buttons */}
                   <div className="mt-3">
                     <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">
-                      Assign To
+                      Assigned To
                     </span>
                     <div className="inline-flex items-center bg-muted/50 p-0.5 rounded-xl border border-border flex-wrap gap-0.5">
                       <button
@@ -507,43 +481,17 @@ export default function InvoiceLayoutTab({ canManage: initialCanManage = true, i
                   {/* Right: Title, Selector Buttons, Edit Buttons & Actions */}
                   <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
                     <div>
-                      {/* Title & Status Badge */}
-                      <div className="flex items-start justify-between gap-2 mb-1.5">
-                        <div className="min-w-0 flex-1">
-                          <h3 className="font-bold text-base sm:text-lg text-foreground truncate" title={l.name}>
-                            {l.name}
-                          </h3>
-                        </div>
-
-                        {/* Status Badge */}
-                        <div className="shrink-0">
-                          {cStatus === "all" && (
-                            <span className="text-[10px] sm:text-[11px] font-bold text-brand-500 bg-brand-500/10 border border-brand-500/25 px-2.5 py-0.5 rounded-full inline-block">
-                              ALL
-                            </span>
-                          )}
-                          {cStatus === "invoice" && (
-                            <span className="text-[10px] sm:text-[11px] font-bold text-blue-500 bg-blue-500/10 border border-blue-500/25 px-2.5 py-0.5 rounded-full inline-block">
-                              Invoice Only
-                            </span>
-                          )}
-                          {cStatus === "quotation" && (
-                            <span className="text-[10px] sm:text-[11px] font-bold text-purple-500 bg-purple-500/10 border border-purple-500/25 px-2.5 py-0.5 rounded-full inline-block">
-                              Quotation Only
-                            </span>
-                          )}
-                          {cStatus === "off" && (
-                            <span className="text-[10px] sm:text-[11px] font-semibold text-muted-foreground bg-muted/60 border border-border px-2.5 py-0.5 rounded-full inline-block">
-                              Off
-                            </span>
-                          )}
-                        </div>
+                      {/* Title */}
+                      <div className="mb-1.5">
+                        <h3 className="font-bold text-base sm:text-lg text-foreground truncate" title={l.name}>
+                          {l.name}
+                        </h3>
                       </div>
 
                       {/* Selector Buttons */}
                       <div className="mt-3">
                         <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">
-                          Assign To
+                          Assigned To
                         </span>
                         <div className="inline-flex items-center bg-muted/50 p-0.5 rounded-xl border border-border flex-wrap gap-0.5">
                           <button

@@ -7,6 +7,7 @@ import { Edit2, Loader2, CheckCircle2, FolderOpen, Printer } from "lucide-react"
 import { MdAccountBalanceWallet, MdTrendingUp, MdAdd, MdDelete, MdRemoveRedEye, MdClose, MdDownload } from "react-icons/md";
 import Link from "next/link";
 import { downloadInvoiceWithLayout, printInvoiceWithLayout, printPdfBlob } from "@/lib/invoice-layout/export-pdf";
+import { computeQuotationPdfAmounts } from "@/lib/invoice-layout/currency";
 import { useRouter } from "next/navigation";
 import { 
   getQuotations, 
@@ -73,14 +74,14 @@ export default function QuotationsPage() {
 
       const layoutDef = q.layout_snapshot || q.active_layout_definition;
       const qNum = q.quotation_number || q.quotationNumber || `QT-${String(q.id).padStart(4, "0")}`;
+      const amounts = computeQuotationPdfAmounts(q);
       if (layoutDef) {
         await downloadInvoiceWithLayout({
           invoice: {
             ...q,
             invoice_id: qNum,
             quotation_id: qNum,
-            subtotal: q.amount,
-            total: q.total_due || q.amount,
+            ...amounts,
           },
           tenantInfo: tInfo,
           plan: tInfo?.plan || "Free",
@@ -131,17 +132,18 @@ export default function QuotationsPage() {
               <tr style="border-bottom: 1px solid #eee;">
                 <td style="padding: 8px;">${esc(item.description)}</td>
                 <td style="padding: 8px;">${esc(item.quantity)}</td>
-                <td style="padding: 8px;">${esc(parseFloat(item.price).toFixed(2))}</td>
-                <td style="padding: 8px;">${esc(parseFloat(item.total).toFixed(2))}</td>
+                <td style="padding: 8px;">${esc(parseFloat(item.rate ?? item.price ?? 0).toFixed(2))}</td>
+                <td style="padding: 8px;">${esc(parseFloat(item.total ?? 0).toFixed(2))}</td>
               </tr>
             `).join('')}
           </tbody>
         </table>
         <br/>
         <div style="text-align: right;">
-          <p><strong>Amount:</strong> ${parseFloat(String(q.amount || 0)).toFixed(2)}</p>
-          <p><strong>Discount:</strong> ${parseFloat(String(q.discount || 0)).toFixed(2)}</p>
-          <p><strong>Total Due:</strong> ${parseFloat(String(q.total_due || q.amount || 0)).toFixed(2)}</p>
+          <p><strong>Subtotal:</strong> ${amounts.subtotal.toFixed(2)}</p>
+          <p><strong>Discount:</strong> ${amounts.discount.toFixed(2)}</p>
+          <p><strong>Total:</strong> ${amounts.total.toFixed(2)}</p>
+          <p><strong>Total Due:</strong> ${amounts.total_due.toFixed(2)}</p>
         </div>
       `;
       
@@ -200,14 +202,14 @@ export default function QuotationsPage() {
 
       const layoutDef = q.layout_snapshot || q.active_layout_definition;
       const qNum = q.quotation_number || q.quotationNumber || `QT-${String(q.id).padStart(4, "0")}`;
+      const amounts = computeQuotationPdfAmounts(q);
       if (layoutDef) {
         await printInvoiceWithLayout({
           invoice: {
             ...q,
             invoice_id: qNum,
             quotation_id: qNum,
-            subtotal: q.amount,
-            total: q.total_due || q.amount,
+            ...amounts,
           },
           tenantInfo: tInfo,
           plan: tPlan,

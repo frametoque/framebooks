@@ -174,7 +174,7 @@ export default function EditInvoicePage() {
           clientId: value,
           clientName: selected.name || "",
           company: selected.company || "",
-          userEmail: selected.email,
+          userEmail: selected.email || "",
           phone: selected.phone || "",
           billingAddress: selected.address || "",
           legalName: selected.legalName || selected.name || "",

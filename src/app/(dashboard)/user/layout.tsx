@@ -38,7 +38,7 @@ import { User as UserIcon, Building2, Receipt, Droplets, BarChart3, NotepadTextD
 import { MdCreditCard, MdNotifications, MdMenu, MdSearch, MdDashboard, MdAccountBalanceWallet, MdInsertDriveFile, MdGroup, MdInventory2, MdLogout, MdClose, MdKeyboardArrowLeft, MdKeyboardArrowRight, MdWorkOutline, MdKeyboardDoubleArrowLeft, MdKeyboardDoubleArrowRight, MdCalendarToday, MdAdd, MdAccessTime, MdSettings, MdAttachMoney, MdDownload, MdMenuBook, MdAccountBalance, MdLockOutline, MdLock, MdWarning, MdCancel, MdPointOfSale } from "react-icons/md";
 import { AppLockProvider, useAppLock, LockScreen } from "./components/AppLockProvider";
 import { PrivacyBlurToggle } from "./components/PrivacyBlurToggle";
-import { ChristmasSnowfall } from "./components/ChristmasSnowfall";
+import { ChristmasSnowfall, ChristmasTitleHat, useSeasonalChristmasEnabled } from "./components/ChristmasSnowfall";
 import { NotificationScheduler } from "./components/NotificationScheduler";
 import { UpgradeModal } from "./components/UpgradeModal";
 import ClientAvatar from "@/components/ClientAvatar";
@@ -523,6 +523,7 @@ const TaxTopBarControls = () => {
 };
 
 const Header = ({ user, isLoaded, setMobileMenuOpen, tenantInfo }) => {
+  const christmasEnabled = useSeasonalChristmasEnabled(true);
   const pathname = usePathname();
   const cleanPath = pathname.replace(/^\/user/, "") || "/dashboard";
   const isClients = cleanPath === "/clients";
@@ -722,9 +723,27 @@ const Header = ({ user, isLoaded, setMobileMenuOpen, tenantInfo }) => {
             <MdMenu className="w-6 h-6" />
           </button>
           {/* Page Title */}
-          <h1 className="text-xl sm:text-2xl md:text-3xl font-bold -skew-x-6 text-foreground tracking-tight flex items-baseline truncate">
-            {dynamicTitle || getPageTitle(pathname)}<span className="text-brand-500 ml-0.5">.</span>
-          </h1>
+          {(() => {
+            const pageTitleText = dynamicTitle || getPageTitle(pathname);
+            const firstChar = pageTitleText.slice(0, 1);
+            const restTitle = pageTitleText.slice(1);
+            return (
+              <h1 className="text-xl sm:text-2xl md:text-3xl font-bold -skew-x-6 text-foreground tracking-tight flex items-baseline truncate pt-3 -mt-3 pl-2 -ml-2">
+                {christmasEnabled && firstChar ? (
+                  <>
+                    <span className="relative inline-block shrink-0">
+                      {firstChar}
+                      <ChristmasTitleHat />
+                    </span>
+                    <span className="truncate">{restTitle}</span>
+                  </>
+                ) : (
+                  pageTitleText
+                )}
+                <span className="text-brand-500 ml-0.5 shrink-0">.</span>
+              </h1>
+            );
+          })()}
 
           {/* Desktop-only: Inline actions & selectors */}
           <div className="hidden sm:flex items-center gap-3 lg:gap-4">

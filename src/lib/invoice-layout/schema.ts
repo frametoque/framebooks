@@ -2,7 +2,7 @@
 import { InvoiceLayoutDefinition, LayoutBlock, BlockType } from "./types";
 
 const MAX_PAYLOAD_BYTES = 500 * 1024; // 500 KB
-const MAX_BLOCKS_PER_LAYOUT = 100;
+const MAX_BLOCKS_PER_LAYOUT = 250;
 
 const ALLOWED_BLOCK_TYPES: BlockType[] = [
   // Business

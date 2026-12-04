@@ -35,17 +35,61 @@ interface ChristmasSnowfallProps {
   className?: string;
 }
 
-export function ChristmasSnowfall({
-  tone = "auto",
-  className = "z-0",
-}: ChristmasSnowfallProps = {}) {
-  const { resolvedTheme, theme } = useTheme();
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+export function ChristmasTitleHat() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 36 32"
+      fill="none"
+      className="pointer-events-none select-none absolute -top-2.5 -left-1.5 sm:-top-3 sm:-left-2 w-5 h-5 sm:w-6 sm:h-6 skew-x-6 -rotate-12 drop-shadow-[0_2px_3px_rgba(0,0,0,0.28)]"
+    >
+      <defs>
+        <linearGradient id="santaHatRed" x1="8" y1="2" x2="26" y2="24" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ef4444" />
+          <stop offset="55%" stopColor="#dc2626" />
+          <stop offset="100%" stopColor="#991b1b" />
+        </linearGradient>
+        <linearGradient id="santaHatFur" x1="4" y1="20" x2="28" y2="26" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="100%" stopColor="#e2e8f0" />
+        </linearGradient>
+      </defs>
+      {/* Curved red hat body */}
+      <path
+        d="M7 21 C8 11 14 4 23 4 C26 4 29 6 30 9 C27 8.5 24 10 24 13 C24 16 25 18.5 26 21 Z"
+        fill="url(#santaHatRed)"
+      />
+      {/* Subtle highlight fold */}
+      <path
+        d="M11 19 C12.5 12 16 7.5 22 6.5"
+        stroke="rgba(255,255,255,0.28)"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      {/* Fluffy white pom-pom */}
+      <circle cx="30" cy="9.5" r="3.2" fill="#ffffff" stroke="#e2e8f0" strokeWidth="0.6" />
+      {/* Fluffy white brim */}
+      <rect
+        x="4.5"
+        y="19.5"
+        width="23.5"
+        height="5.5"
+        rx="2.75"
+        fill="url(#santaHatFur)"
+        stroke="rgba(148,163,184,0.25)"
+        strokeWidth="0.5"
+      />
+    </svg>
+  );
+}
+
+export function useSeasonalChristmasEnabled(ignoreReducedMotion = false): boolean {
   const [enabled, setEnabled] = useState<boolean>(false);
 
   useEffect(() => {
     const checkState = () => {
       const reducedMotion =
+        !ignoreReducedMotion &&
         typeof window !== "undefined" &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const inSeason = isChristmasSeason();
@@ -72,7 +116,18 @@ export function ChristmasSnowfall({
       window.removeEventListener("storage", checkState);
       document.removeEventListener("visibilitychange", checkState);
     };
-  }, []);
+  }, [ignoreReducedMotion]);
+
+  return enabled;
+}
+
+export function ChristmasSnowfall({
+  tone = "auto",
+  className = "z-0",
+}: ChristmasSnowfallProps = {}) {
+  const { resolvedTheme, theme } = useTheme();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const enabled = useSeasonalChristmasEnabled(false);
 
   useEffect(() => {
     if (!enabled) return;

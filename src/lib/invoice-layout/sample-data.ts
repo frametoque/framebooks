@@ -81,6 +81,12 @@ export const SAMPLE_INVOICE_DATA = {
       price: 10000,
       total: 10000,
     },
+    ...Array.from({ length: 10 }, (_, i) => ({
+      description: `Line Item ${i + 11}`,
+      quantity: 1,
+      price: 10000,
+      total: 10000,
+    })),
   ],
   bank_acc_name: "Company Name",
   bank_acc_bank: "Bank Name",

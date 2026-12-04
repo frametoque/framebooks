@@ -139,12 +139,12 @@ export default function NewQuotationPage() {
         setFormData(prev => ({
           ...prev,
           clientId: value,
-          clientName: selected.name,
+          clientName: selected.name || "",
           company: selected.company || "",
-          userEmail: selected.email,
+          userEmail: selected.email || "",
           phone: selected.phone || "",
           billingAddress: selected.address || "",
-          legalName: selected.legalName || selected.name,
+          legalName: selected.legalName || selected.name || "",
         }));
       }
     } else if (name === "clientId" && value === "new") {
@@ -374,31 +374,31 @@ export default function NewQuotationPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <label className="text-sm text-gray-400">Client Name</label>
-                    <input type="text" name="clientName" value={formData.clientName} onChange={handleFormChange}
+                    <input type="text" name="clientName" value={formData.clientName ?? ""} onChange={handleFormChange}
                       className="w-full bg-transparent border border-border rounded-xl px-4 py-2.5 outline-none focus:border-brand-500 transition-colors" />
                   </div>
                   <div className="space-y-1">
                     <label className="text-sm text-gray-400">Company</label>
-                    <input type="text" name="company" value={formData.company} onChange={handleFormChange}
+                    <input type="text" name="company" value={formData.company ?? ""} onChange={handleFormChange}
                       className="w-full bg-transparent border border-border rounded-xl px-4 py-2.5 outline-none focus:border-brand-500 transition-colors" />
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <label className="text-sm text-gray-400">Email</label>
-                    <input type="email" name="userEmail" value={formData.userEmail} onChange={handleFormChange}
+                    <input type="email" name="userEmail" value={formData.userEmail ?? ""} onChange={handleFormChange}
                       className="w-full bg-transparent border border-border rounded-xl px-4 py-2.5 outline-none focus:border-brand-500 transition-colors" required />
                   </div>
                   <div className="space-y-1">
                     <label className="text-sm text-gray-400">Phone</label>
-                    <input type="text" name="phone" value={formData.phone} onChange={handleFormChange}
+                    <input type="text" name="phone" value={formData.phone ?? ""} onChange={handleFormChange}
                       className="w-full bg-transparent border border-border rounded-xl px-4 py-2.5 outline-none focus:border-brand-500 transition-colors" />
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <label className="text-sm text-gray-400">Client Name (Legal)</label>
-                    <input type="text" name="legalName" value={formData.legalName} onChange={handleFormChange}
+                    <input type="text" name="legalName" value={formData.legalName ?? ""} onChange={handleFormChange}
                       className="w-full bg-transparent border border-border rounded-xl px-4 py-2.5 outline-none focus:border-brand-500 transition-colors"
                       placeholder="Legal company / individual name..." />
                   </div>
@@ -407,7 +407,7 @@ export default function NewQuotationPage() {
                       Address
                       <span className="ml-2 text-xs text-brand-400/70">(saved to client profile)</span>
                     </label>
-                    <textarea name="billingAddress" value={formData.billingAddress} onChange={handleFormChange}
+                    <textarea name="billingAddress" value={formData.billingAddress ?? ""} onChange={handleFormChange}
                       className="w-full bg-transparent border border-border rounded-xl px-4 py-2.5 outline-none focus:border-brand-500 transition-colors resize-none"
                       rows={2} placeholder="Street Address, City, Country..." />
                   </div>

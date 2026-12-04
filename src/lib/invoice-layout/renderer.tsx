@@ -3,6 +3,8 @@
 
 import React from "react";
 import { InvoiceLayoutDefinition, LayoutBlock, SectionRow, SectionColumn } from "./types";
+import { isGroupedItemColumnBlock, isItemColumnBlock } from "./resize";
+import { formatInvoiceAmount, getInvoiceCurrencyParts } from "./currency";
 
 interface InvoiceRendererProps {
   layout: InvoiceLayoutDefinition;
@@ -21,28 +23,8 @@ interface InvoiceRendererProps {
   dragOverActive?: boolean;
 }
 
-const formatLKR = (amount: number | string, currency = "LKR", showCurrency = true) => {
-  const num = typeof amount === "number" ? amount : parseFloat(amount || "0");
-  if (isNaN(num)) return "0.00";
-  const formatted = new Intl.NumberFormat("en-LK", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(num);
-  if (!showCurrency) return formatted;
-  return `${currency === "LKR" ? "Rs." : currency} ${formatted}`;
-};
-
-const getCurrencyParts = (amount: number | string, currency = "LKR", showCurrency = true) => {
-  const num = typeof amount === "number" ? amount : parseFloat(amount || "0");
-  const formatted = isNaN(num)
-    ? "0.00"
-    : new Intl.NumberFormat("en-LK", {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      }).format(num);
-  const symbol = showCurrency ? (currency === "LKR" ? "Rs." : currency) : "";
-  return { symbol, formatted };
-};
+const formatLKR = formatInvoiceAmount;
+const getCurrencyParts = getInvoiceCurrencyParts;
 
 const formatDate = (dateStr: string) => {
   if (!dateStr) return "N/A";
@@ -110,6 +92,12 @@ export function InvoiceRenderer({
     const textColor = styles.color || theme.textColor || "#222222";
     const accentColor = theme.accentColor || "#00E35B";
     const isInteractive = Boolean(onSelectBlock);
+    const defaultShowCurrency = theme.showCurrency !== false;
+    const defaultShowCents = theme.showCents !== false;
+    const blockShowCurrency =
+      block.props?.showCurrency !== undefined ? block.props.showCurrency !== false : defaultShowCurrency;
+    const blockShowCents =
+      block.props?.showCents !== undefined ? block.props.showCents !== false : defaultShowCents;
 
     const blockStyle: React.CSSProperties = {
       color: textColor,
@@ -638,7 +626,7 @@ export function InvoiceRenderer({
               }}
               className="text-xl"
             >
-              {formatLKR(calculatedTotalDue, invoice?.currency)}
+              {formatLKR(calculatedTotalDue, invoice?.currency, blockShowCurrency, blockShowCents)}
             </div>
           </div>
         );
@@ -663,7 +651,7 @@ export function InvoiceRenderer({
           <div className={`w-full overflow-hidden ${showBorder ? "rounded-md border border-gray-200" : ""}`}>
             <table className="w-full text-left text-xs border-collapse">
               {showHeader && (
-                <thead>
+                <thead data-table-header="true">
                   <tr className="bg-gray-100 font-semibold" style={{ color: primaryColor }}>
                     <th className="py-2 px-3">Description</th>
                     <th className="py-2 px-3 text-right">Price</th>
@@ -671,7 +659,7 @@ export function InvoiceRenderer({
                   </tr>
                 </thead>
               )}
-              <tbody className={showBorder ? "divide-y divide-gray-200" : ""}>
+              <tbody data-table-body="true" className={showBorder ? "divide-y divide-gray-200" : ""}>
                 {items.length === 0 ? (
                   <tr>
                     <td colSpan={3} className="py-3 px-3 text-center text-gray-400">
@@ -682,18 +670,23 @@ export function InvoiceRenderer({
                   items.map((it: any, idx: number) => {
                     const qty = Number(it.quantity || it.qty) || 1;
                     const rowStyle = rowHeight ? { height: `${rowHeight}mm` } : undefined;
+                    const cellPaddingClass = rowHeight ? "py-0 px-3" : "py-2 px-3";
+                    const cellHeightStyle: React.CSSProperties = rowHeight
+                      ? { height: `${rowHeight}mm`, verticalAlign: "middle", lineHeight: 1.15 }
+                      : {};
                     return (
                       <tr
                         key={idx}
                         style={rowStyle}
                         className={isStriped && idx % 2 === 1 ? "bg-gray-50/70" : ""}
                       >
-                        <td className="py-2 px-3 font-medium" style={{ color: styles.color || textColor, fontSize: styles.fontSize ? `${styles.fontSize}pt` : undefined, fontFamily: styles.fontFamily, fontWeight: styles.fontWeight }}>
+                        <td className={`${cellPaddingClass} font-medium`} style={{ ...cellHeightStyle, color: styles.color || textColor, fontSize: styles.fontSize ? `${styles.fontSize}pt` : undefined, fontFamily: styles.fontFamily, fontWeight: styles.fontWeight }}>
                           {it.description || `Line Item ${idx + 1}`}
                         </td>
                         <td
-                          className="py-2 px-3 text-right tabular-nums"
+                          className={`${cellPaddingClass} text-right tabular-nums`}
                           style={{
+                            ...cellHeightStyle,
                             color: styles.color || "#6b7280",
                             fontSize: styles.fontSize ? `${styles.fontSize}pt` : undefined,
                             fontFamily: styles.fontFamily,
@@ -702,11 +695,12 @@ export function InvoiceRenderer({
                           }}
                         >
                           {qty > 1 ? `${qty} × ` : ""}
-                          {formatLKR(it.price, invoice?.currency)}
+                          {formatLKR(it.price, invoice?.currency, blockShowCurrency, blockShowCents)}
                         </td>
                         <td
-                          className="py-2 px-3 text-right font-semibold tabular-nums"
+                          className={`${cellPaddingClass} text-right font-semibold tabular-nums`}
                           style={{
+                            ...cellHeightStyle,
                             color: styles.color || textColor,
                             fontSize: styles.fontSize ? `${styles.fontSize}pt` : undefined,
                             fontFamily: styles.fontFamily,
@@ -715,7 +709,7 @@ export function InvoiceRenderer({
                             fontFeatureSettings: '"tnum"',
                           }}
                         >
-                          {formatLKR(it.total, invoice?.currency)}
+                          {formatLKR(it.total, invoice?.currency, blockShowCurrency, blockShowCents)}
                         </td>
                       </tr>
                     );
@@ -741,7 +735,7 @@ export function InvoiceRenderer({
         const limit = block.props?.maxItems ?? layout?.lineItemsLimit;
         const items = limit && limit > 0 ? allItems.slice(0, limit) : allItems;
         const showHeader = block.props?.showHeader === true;
-        const rowHeight = block.props?.rowHeightMm ? Number(block.props.rowHeightMm) : 7;
+        const rowHeight = block.props?.rowHeightMm ? Number(block.props.rowHeightMm) : 8;
         const defaultTitle = block.type === "items_col_desc" ? "Description"
           : block.type === "items_col_qty" ? "Qty"
           : block.type === "items_col_price" ? "Price"
@@ -765,7 +759,12 @@ export function InvoiceRenderer({
           amount: number | string,
           align: "left" | "center" | "right" | undefined
         ) => {
-          const { symbol, formatted } = getCurrencyParts(amount, invoice?.currency);
+          const { symbol, formatted } = getCurrencyParts(
+            amount,
+            invoice?.currency,
+            blockShowCurrency,
+            blockShowCents
+          );
           const effectiveAlign = align || "right";
 
           if (effectiveAlign === "left") {
@@ -933,9 +932,10 @@ export function InvoiceRenderer({
 
         // Grouped column mode
         content = (
-          <div className="text-xs leading-normal w-full" style={{ width: "100%" }}>
+          <div className="text-xs leading-tight w-full" style={{ width: "100%" }}>
             {showHeader && Boolean(headerText) && (
               <div
+                data-col-header="true"
                 className="font-bold uppercase tracking-wider text-[11px] pb-1 mb-1 border-b border-gray-200"
                 style={{
                   color: styles.color || primaryColor,
@@ -946,7 +946,7 @@ export function InvoiceRenderer({
                 {headerText}
               </div>
             )}
-            <div className="space-y-0 w-full" style={{ width: "100%" }}>
+            <div data-col-rows="true" className="space-y-0 w-full" style={{ width: "100%" }}>
               {items.length === 0 ? (
                 <div className="text-gray-400 italic py-1 text-center">No items</div>
               ) : (
@@ -958,13 +958,16 @@ export function InvoiceRenderer({
                     <div
                       key={idx}
                       style={{
-                        minHeight: `${rowHeight}mm`,
+                        height: `${rowHeight}mm`,
+                        boxSizing: "border-box",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: alignStyle,
                         width: "100%",
+                        overflow: "hidden",
+                        lineHeight: 1.15,
                       }}
-                      className="py-0.5 w-full"
+                      className="w-full"
                     >
                       {block.type === "items_col_desc" && (
                         <span style={itemTextStyle} className="w-full truncate">
@@ -1010,33 +1013,33 @@ export function InvoiceRenderer({
           <div className="space-y-1.5 text-xs ml-auto max-w-[260px]">
             <div className="flex justify-between">
               <span className="text-gray-500">Subtotal:</span>
-              <span className="font-semibold tabular-nums" style={{ fontVariantNumeric: "tabular-nums", fontFeatureSettings: '"tnum"' }}>{formatLKR(subtotal, invoice?.currency)}</span>
+              <span className="font-semibold tabular-nums" style={{ fontVariantNumeric: "tabular-nums", fontFeatureSettings: '"tnum"' }}>{formatLKR(subtotal, invoice?.currency, blockShowCurrency, blockShowCents)}</span>
             </div>
             {discount > 0 && (
               <div className="flex justify-between text-red-600">
                 <span>Discount:</span>
-                <span className="tabular-nums" style={{ fontVariantNumeric: "tabular-nums", fontFeatureSettings: '"tnum"' }}>− {formatLKR(discount, invoice?.currency)}</span>
+                <span className="tabular-nums" style={{ fontVariantNumeric: "tabular-nums", fontFeatureSettings: '"tnum"' }}>− {formatLKR(discount, invoice?.currency, blockShowCurrency, blockShowCents)}</span>
               </div>
             )}
             {taxRate > 0 && (
               <div className="flex justify-between">
                 <span className="text-gray-500">Tax ({taxRate}%):</span>
-                <span className="tabular-nums" style={{ fontVariantNumeric: "tabular-nums", fontFeatureSettings: '"tnum"' }}>+ {formatLKR((subtotal * taxRate) / 100, invoice?.currency)}</span>
+                <span className="tabular-nums" style={{ fontVariantNumeric: "tabular-nums", fontFeatureSettings: '"tnum"' }}>+ {formatLKR((subtotal * taxRate) / 100, invoice?.currency, blockShowCurrency, blockShowCents)}</span>
               </div>
             )}
             {advance > 0 && (
               <div className="flex justify-between text-emerald-600">
                 <span>Advance Paid:</span>
-                <span className="tabular-nums" style={{ fontVariantNumeric: "tabular-nums", fontFeatureSettings: '"tnum"' }}>− {formatLKR(advance, invoice?.currency)}</span>
+                <span className="tabular-nums" style={{ fontVariantNumeric: "tabular-nums", fontFeatureSettings: '"tnum"' }}>− {formatLKR(advance, invoice?.currency, blockShowCurrency, blockShowCents)}</span>
               </div>
             )}
             <div className="border-t border-gray-300 pt-1 flex justify-between font-bold text-sm" style={{ color: primaryColor }}>
               <span>Total:</span>
-              <span className="tabular-nums" style={{ fontVariantNumeric: "tabular-nums", fontFeatureSettings: '"tnum"' }}>{formatLKR(total, invoice?.currency)}</span>
+              <span className="tabular-nums" style={{ fontVariantNumeric: "tabular-nums", fontFeatureSettings: '"tnum"' }}>{formatLKR(total, invoice?.currency, blockShowCurrency, blockShowCents)}</span>
             </div>
             <div className="flex justify-between font-bold text-base pt-0.5" style={{ color: primaryColor }}>
               <span>Amount Due:</span>
-              <span className="tabular-nums" style={{ fontVariantNumeric: "tabular-nums", fontFeatureSettings: '"tnum"' }}>{formatLKR(totalDue, invoice?.currency)}</span>
+              <span className="tabular-nums" style={{ fontVariantNumeric: "tabular-nums", fontFeatureSettings: '"tnum"' }}>{formatLKR(totalDue, invoice?.currency, blockShowCurrency, blockShowCents)}</span>
             </div>
           </div>
         );
@@ -1047,7 +1050,7 @@ export function InvoiceRenderer({
         const subtotal = Number(invoice?.subtotal || 0);
         const label = block.props?.label !== undefined ? block.props.label : "Subtotal: ";
         const showLabel = block.props?.showLabel !== false && Boolean(label);
-        const showCurrency = block.props?.showCurrency !== false;
+        const showCurrency = blockShowCurrency;
         const valWeight = styles.fontWeight || "semibold";
         const valStyle = styles.fontStyle || "normal";
 
@@ -1069,7 +1072,7 @@ export function InvoiceRenderer({
                 fontFeatureSettings: '"tnum"',
               }}
             >
-              {formatLKR(subtotal, invoice?.currency, showCurrency)}
+              {formatLKR(subtotal, invoice?.currency, showCurrency, blockShowCents)}
             </span>
           </div>
         );
@@ -1080,7 +1083,7 @@ export function InvoiceRenderer({
         const discount = Number(invoice?.discount || 0);
         const label = block.props?.label !== undefined ? block.props.label : "Discount: ";
         const showLabel = block.props?.showLabel !== false && Boolean(label);
-        const showCurrency = block.props?.showCurrency !== false;
+        const showCurrency = blockShowCurrency;
         const prefix = block.props?.showPrefix !== false ? (block.props?.prefix ?? "− ") : "";
         const valWeight = styles.fontWeight || "semibold";
         const valStyle = styles.fontStyle || "normal";
@@ -1103,7 +1106,7 @@ export function InvoiceRenderer({
                 fontFeatureSettings: '"tnum"',
               }}
             >
-              {prefix}{formatLKR(discount, invoice?.currency, showCurrency)}
+              {prefix}{formatLKR(discount, invoice?.currency, showCurrency, blockShowCents)}
             </span>
           </div>
         );
@@ -1116,7 +1119,7 @@ export function InvoiceRenderer({
         const taxAmount = (subtotal * taxRate) / 100;
         const label = block.props?.label !== undefined ? block.props.label : (taxRate > 0 ? `Tax (${taxRate}%): ` : "Tax: ");
         const showLabel = block.props?.showLabel !== false && Boolean(label);
-        const showCurrency = block.props?.showCurrency !== false;
+        const showCurrency = blockShowCurrency;
         const prefix = block.props?.showPrefix !== false ? (block.props?.prefix ?? "+ ") : "";
         const valWeight = styles.fontWeight || "semibold";
         const valStyle = styles.fontStyle || "normal";
@@ -1139,7 +1142,7 @@ export function InvoiceRenderer({
                 fontFeatureSettings: '"tnum"',
               }}
             >
-              {prefix}{formatLKR(taxAmount, invoice?.currency, showCurrency)}
+              {prefix}{formatLKR(taxAmount, invoice?.currency, showCurrency, blockShowCents)}
             </span>
           </div>
         );
@@ -1150,7 +1153,7 @@ export function InvoiceRenderer({
         const advance = Number(invoice?.advance || 0);
         const label = block.props?.label !== undefined ? block.props.label : "Advance Paid: ";
         const showLabel = block.props?.showLabel !== false && Boolean(label);
-        const showCurrency = block.props?.showCurrency !== false;
+        const showCurrency = blockShowCurrency;
         const prefix = block.props?.showPrefix !== false ? (block.props?.prefix ?? "− ") : "";
         const valWeight = styles.fontWeight || "semibold";
         const valStyle = styles.fontStyle || "normal";
@@ -1173,7 +1176,7 @@ export function InvoiceRenderer({
                 fontFeatureSettings: '"tnum"',
               }}
             >
-              {prefix}{formatLKR(advance, invoice?.currency, showCurrency)}
+              {prefix}{formatLKR(advance, invoice?.currency, showCurrency, blockShowCents)}
             </span>
           </div>
         );
@@ -1184,7 +1187,7 @@ export function InvoiceRenderer({
         const total = Number(invoice?.total || 0);
         const label = block.props?.label !== undefined ? block.props.label : "Total: ";
         const showLabel = block.props?.showLabel !== false && Boolean(label);
-        const showCurrency = block.props?.showCurrency !== false;
+        const showCurrency = blockShowCurrency;
         const valWeight = styles.fontWeight || "bold";
         const valStyle = styles.fontStyle || "normal";
         const fontSizePt = styles.fontSize ? `${styles.fontSize}pt` : undefined;
@@ -1210,7 +1213,7 @@ export function InvoiceRenderer({
                 fontFeatureSettings: '"tnum"',
               }}
             >
-              {formatLKR(total, invoice?.currency, showCurrency)}
+              {formatLKR(total, invoice?.currency, showCurrency, blockShowCents)}
             </span>
           </div>
         );
@@ -1226,7 +1229,7 @@ export function InvoiceRenderer({
             : Math.max(0, total - advance);
         const label = block.props?.label !== undefined ? block.props.label : "Balance Due: ";
         const showLabel = block.props?.showLabel !== false && Boolean(label);
-        const showCurrency = block.props?.showCurrency !== false;
+        const showCurrency = blockShowCurrency;
         const valWeight = styles.fontWeight || "bold";
         const valStyle = styles.fontStyle || "normal";
         const fontSizePt = styles.fontSize ? `${styles.fontSize}pt` : undefined;
@@ -1252,7 +1255,7 @@ export function InvoiceRenderer({
                 fontFeatureSettings: '"tnum"',
               }}
             >
-              {formatLKR(totalDue, invoice?.currency, showCurrency)}
+              {formatLKR(totalDue, invoice?.currency, showCurrency, blockShowCents)}
             </span>
           </div>
         );
@@ -1570,6 +1573,18 @@ export function InvoiceRenderer({
     }
 
     const isAbsolute = block.x !== undefined && block.y !== undefined;
+    const isGroupedItemsCol = isGroupedItemColumnBlock(block);
+    const isSingleItemBlock = isItemColumnBlock(block) && block.props?.itemIndex !== undefined;
+    const usesFixedHeight =
+      block.height !== undefined &&
+      !isGroupedItemsCol &&
+      block.type !== "items_table" &&
+      (isSingleItemBlock || block.type === "logo" || block.type === "image_block");
+    const usesMinHeight =
+      block.height !== undefined &&
+      !isGroupedItemsCol &&
+      block.type !== "items_table" &&
+      !usesFixedHeight;
 
     const wrapperStyle: React.CSSProperties = isAbsolute
       ? {
@@ -1577,6 +1592,8 @@ export function InvoiceRenderer({
         left: `${block.x}mm`,
         top: `${block.y}mm`,
         width: block.width ? `${block.width}mm` : undefined,
+        height: usesFixedHeight ? `${block.height}mm` : undefined,
+        minHeight: usesMinHeight ? `${block.height}mm` : undefined,
         zIndex: isSelected ? 40 : block.zIndex || 20,
         ...blockStyle,
       }
@@ -1618,8 +1635,13 @@ export function InvoiceRenderer({
               e.stopPropagation();
               onBlockResizeStart(e, block);
             }}
+            onClick={(e) => e.stopPropagation()}
             className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 bg-brand-500 border-2 border-white rounded-full cursor-nwse-resize shadow-md z-50 hover:scale-125 transition-transform"
-            title="Drag to resize width"
+            title={
+              isGroupedItemsCol || block.type === "items_table"
+                ? "Drag diagonally to resize width & row spacing"
+                : "Drag diagonally to resize"
+            }
           />
         )}
       </div>

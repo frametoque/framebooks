@@ -106,6 +106,8 @@ export interface LayoutTheme {
   backgroundImage?: string; // Data URL or Image URL for blank format overlay
   backgroundOpacity?: number; // 0 to 1, default 1
   backgroundFit?: 'cover' | 'contain' | 'fill';
+  showCurrency?: boolean; // default true
+  showCents?: boolean; // default true
 }
 
 export interface InvoiceLayoutDefinition {

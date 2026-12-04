@@ -2722,6 +2722,19 @@ export async function getQuotations(startDate?: string, endDate?: string) {
   };
 }
  
+let quotationsSchemaEnsured = false;
+
+async function ensureQuotationColumns() {
+  if (quotationsSchemaEnsured) return;
+  await Promise.all([
+    sql`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS notes TEXT`.catch(() => {}),
+    sql`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS legal_name TEXT`.catch(() => {}),
+    sql`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS layout_snapshot JSONB`.catch(() => {}),
+    sql`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS custom_field_values JSONB DEFAULT '{}'::jsonb`.catch(() => {}),
+  ]);
+  quotationsSchemaEnsured = true;
+}
+
 // ─── REPLACE createQuotation in actions.ts ───────────────────────────────────
 export async function createQuotation(data: any, lineItems: any[] = []) {
   const { error: rbacError } = await requirePermission('invoices', 'insert');
@@ -2773,7 +2786,7 @@ export async function createQuotation(data: any, lineItems: any[] = []) {
 
   const quotationNumber = await generateUniqueQuotationNumber(tenantId);
 
-  await sql`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS custom_field_values JSONB DEFAULT '{}'::jsonb`.catch(() => {});
+  await ensureQuotationColumns();
   const customFieldValues =
     data.customFieldValues && typeof data.customFieldValues === 'object'
       ? data.customFieldValues
@@ -2864,7 +2877,7 @@ export async function updateQuotation(id: number, data: any, lineItems: any[] = 
       `;
     }
 
-    await sql`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS custom_field_values JSONB DEFAULT '{}'::jsonb`.catch(() => {});
+    await ensureQuotationColumns();
     const customFieldValues =
       data.customFieldValues && typeof data.customFieldValues === 'object'
         ? data.customFieldValues
