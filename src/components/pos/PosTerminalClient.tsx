@@ -2783,7 +2783,7 @@ export function PosTerminalClient({
                 <div className="text-[10px]">
                   {customerPhone && (!customerName || customerName === "Customer" || customerName.startsWith("Customer 0")) ? (
                     <span className="text-amber-500 font-bold animate-pulse">
-                      New Client — Ask customer for their name
+                      New Client - Ask customer for their name
                     </span>
                   ) : (
                     <span className="text-gray-400">
@@ -3181,7 +3181,7 @@ export function PosTerminalClient({
 
         {/* Right: Products Search, Scanner & Line Items List (Width: ~420px to 480px on desktop) */}
         <div className={`${(mobileView === "catalog" || isCameraOpen) ? "flex" : "hidden"} lg:flex flex-col w-full lg:w-[420px] xl:w-[460px] 2xl:w-[500px] shrink-0 border-l-0 lg:border-l border-border bg-card relative overflow-hidden shadow-lg select-none`}>
-          {/* Continuous Camera Barcode Scanner (Docked Modal over Product Search & Catalog Only — keeps Order List visible) */}
+          {/* Continuous Camera Barcode Scanner (Docked Modal over Product Search & Catalog Only - keeps Order List visible) */}
           <CameraScannerModal
             isOpen={isCameraOpen}
             onClose={() => setIsCameraOpen(false)}

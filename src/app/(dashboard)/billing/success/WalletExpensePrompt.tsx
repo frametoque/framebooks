@@ -163,7 +163,7 @@ export function WalletExpensePrompt({
             >
               {accounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
-                  {acc.name} {acc.bankName ? `(${acc.bankName})` : ""} {acc.accountNumber ? `•••• ${acc.accountNumber.slice(-4)}` : ""} {acc.currentBalance !== undefined ? `— Bal: ${Number(acc.currentBalance).toLocaleString()} LKR` : ""}
+                  {acc.name} {acc.bankName ? `(${acc.bankName})` : ""} {acc.accountNumber ? `•••• ${acc.accountNumber.slice(-4)}` : ""} {acc.currentBalance !== undefined ? `- Bal: ${Number(acc.currentBalance).toLocaleString()} LKR` : ""}
                 </option>
               ))}
             </select>

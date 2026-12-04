@@ -70,7 +70,7 @@ export default function EditQuotationPage() {
     company: "",
     userEmail: "",
     phone: "",
-    // billing address is sourced from clients / users — written back on save
+    // billing address is sourced from clients / users - written back on save
     billingAddress: "",
     projectName: "",
     description: "",
@@ -418,7 +418,7 @@ export default function EditQuotationPage() {
             </div>
 
             
-            {/* Payment Bank Account — PDF only */}
+            {/* Payment Bank Account - PDF only */}
             <div className="space-y-1">
               <label className="text-sm text-gray-500 dark:text-gray-400">
                 Payment Bank Account
@@ -430,7 +430,7 @@ export default function EditQuotationPage() {
                 className="w-full bg-card border border-border rounded-xl px-4 py-2.5 outline-none focus:border-brand-500 transition-colors appearance-none disabled:opacity-50 shadow-2xs"
                 disabled={isConfirmed}
               >
-                <option value="" className="bg-card text-gray-400">— No bank account —</option>
+                <option value="" className="bg-card text-gray-400">- No bank account -</option>
                 {bankAccounts.map(acc => (
                   <option key={acc.id} value={String(acc.id)} className="bg-card text-foreground">
                     {acc.name} · {acc.bank} · {acc.number}

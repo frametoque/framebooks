@@ -775,7 +775,7 @@ export function SubscriptionsClient({
                 >
                   {ROLE_OPTIONS.map((r) => (
                     <option key={r.value} value={r.value}>
-                      {r.label} — {r.description}
+                      {r.label} - {r.description}
                     </option>
                   ))}
                 </select>

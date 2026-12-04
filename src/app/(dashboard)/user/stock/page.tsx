@@ -1032,7 +1032,7 @@ export default function StockPage() {
 
                         {/* Cost Price */}
                         <td className="py-4 px-6 text-gray-400 font-medium whitespace-nowrap">
-                          {item.cost_price ? `LKR ${formatLKR(item.cost_price)}` : "—"}
+                          {item.cost_price ? `LKR ${formatLKR(item.cost_price)}` : "-"}
                         </td>
 
                         {/* Actions */}

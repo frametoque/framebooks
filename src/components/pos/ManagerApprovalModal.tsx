@@ -388,7 +388,7 @@ export function ManagerApprovalModal({
           {/* Camera fallback if camera is not available */}
           {(!hasCamera || cameraError) && (
             <div className="p-3 bg-black/5 dark:bg-white/5 border border-border rounded-2xl flex items-center justify-between text-xs text-muted-foreground">
-              <span className="text-[11px]">Camera unavailable — enter PIN below</span>
+              <span className="text-[11px]">Camera unavailable - enter PIN below</span>
               <button
                 type="button"
                 onClick={startCamera}

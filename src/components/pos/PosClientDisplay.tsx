@@ -700,7 +700,7 @@ export function PosClientDisplay({
                   <p className="text-xs sm:text-sm text-white/60 leading-relaxed">
                     {isCustomerAssigned
                       ? `Welcome, ${displayState.customer.name}! We're ready to ring up your order.`
-                      : "Next customer please — we are ready to assist you!"}
+                      : "Next customer please - we are ready to assist you!"}
                   </p>
                 </div>
 

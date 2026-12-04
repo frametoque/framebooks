@@ -21,17 +21,21 @@ Multi-tenant accounting, invoicing, POS, and financial management platform built
 ## Getting Started
 
 1. **Install dependencies**:
+
    ```bash
    npm ci
    ```
 
 2. **Configure environment variables**:
+
    ```bash
    cp .env.example .env.local
    ```
+
    Fill in all required `[SERVER ONLY]` keys (see `.env.example`), including `DATABASE_URL`, `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, and `APP_MASTER_KEY`. Never commit `.env.local` or share secret keys.
 
 3. **Run development server**:
+
    ```bash
    npm run dev
    ```
@@ -47,13 +51,13 @@ Multi-tenant accounting, invoicing, POS, and financial management platform built
 
 ## Available Scripts
 
-- `npm run dev` — Start local development server with Turbopack
-- `npm run build` — Build production application
-- `npm start` — Start compiled production server
-- `npm run lint` — Run ESLint
-- `npm run format:check` — Run ESLint with `--max-warnings 0`
-- `npm run typecheck` — Run `tsc --noEmit`
-- `npm test` — Run unit and security test suites via Node test runner
+- `npm run dev` - Start local development server with Turbopack
+- `npm run build` - Build production application
+- `npm start` - Start compiled production server
+- `npm run lint` - Run ESLint
+- `npm run format:check` - Run ESLint with `--max-warnings 0`
+- `npm run typecheck` - Run `tsc --noEmit`
+- `npm test` - Run unit and security test suites via Node test runner
 
 ## Security
 

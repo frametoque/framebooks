@@ -194,7 +194,7 @@ export const guideGroups: GuideGroup[] = [
       {
         slug: 'quotation-timeline',
         title: 'Quotation to Cash: 5-Step Workflow',
-        intro: 'How the end-to-end sales lifecycle works in Framebooks—from the first customer inquiry to money in the bank.',
+        intro: 'How the end-to-end sales lifecycle works in Framebooks-from the first customer inquiry to money in the bank.',
         readTime: '3 min read',
         steps: [
           {
@@ -257,7 +257,7 @@ export const guideGroups: GuideGroup[] = [
       {
         slug: 'invoice-statuses',
         title: 'Complete Guide to Invoice Statuses',
-        intro: 'Understand how Framebooks tracks invoice lifecycles—from draft review to full settlement and overdue alerts.',
+        intro: 'Understand how Framebooks tracks invoice lifecycles-from draft review to full settlement and overdue alerts.',
         readTime: '3 min read',
         steps: [
           {
@@ -295,7 +295,7 @@ export const guideGroups: GuideGroup[] = [
       {
         slug: 'income',
         title: 'Recording & Categorizing Income',
-        intro: 'Track all revenue streams—both invoice-linked payments and direct sales revenue.',
+        intro: 'Track all revenue streams-both invoice-linked payments and direct sales revenue.',
         readTime: '3 min read',
         steps: [
           {
@@ -341,7 +341,7 @@ export const guideGroups: GuideGroup[] = [
         steps: [
           {
             title: 'Why Use Transfers Instead of Income/Expense?',
-            content: 'Transferring funds from your Commercial Bank account to Petty Cash is not an expense—it is simply moving assets. Transfers update account balances without altering Net Profit.',
+            content: 'Transferring funds from your Commercial Bank account to Petty Cash is not an expense-it is simply moving assets. Transfers update account balances without altering Net Profit.',
             bullets: [
               'Preserves accuracy of your Profit & Loss statement',
               'Prevents artificial inflation of revenue or expense totals'
@@ -375,7 +375,7 @@ export const guideGroups: GuideGroup[] = [
         steps: [
           {
             title: 'Understanding Debt Accounts',
-            content: 'In standard accounting, moving money to pay a debt or disburse a loan is not income or expense—it is a change in assets and liabilities. Framebooks isolates debt transactions so your net profit and taxable revenue remain 100% accurate.',
+            content: 'In standard accounting, moving money to pay a debt or disburse a loan is not income or expense-it is a change in assets and liabilities. Framebooks isolates debt transactions so your net profit and taxable revenue remain 100% accurate.',
             bullets: [
               'Debt Given (Receivable): Money lent out to others that they owe back to you (Asset)',
               'Debt Taken (Payable): Money borrowed by your business from banks, directors, or third parties (Liability)',
@@ -868,7 +868,7 @@ export const guideGroups: GuideGroup[] = [
             content: 'Under the "Appearance" sub-tab, select your organization\'s signature brand color or choose from curated presets.',
             bullets: [
               'Select vibrant presets or pick any custom HEX brand color',
-              'The entire dashboard—including sidebar highlights, buttons, cards, analytics charts, and date pickers—dynamically harmonizes with your accent color',
+              'The entire dashboard-including sidebar highlights, buttons, cards, analytics charts, and date pickers-dynamically harmonizes with your accent color',
               'Toggle between sleek Dark and Light modes with automatic contrast adjustment'
             ]
           },
@@ -1293,7 +1293,7 @@ export const guideGroups: GuideGroup[] = [
           },
           {
             title: '2. Switching Between Active Business Profiles',
-            content: 'The dropdown displays all workspaces you belong to—whether you are the registered Owner, Admin, or invited Member.',
+            content: 'The dropdown displays all workspaces you belong to-whether you are the registered Owner, Admin, or invited Member.',
             bullets: [
               'Click any business profile in the list to switch active workspace immediately',
               'All dashboard views, bank accounts, invoices, and reports immediately reload for that business',

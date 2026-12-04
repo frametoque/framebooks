@@ -455,7 +455,7 @@ export default function NewQuotationPage() {
             </div>
 
 
-            {/* Payment Bank Account — PDF only */}
+            {/* Payment Bank Account - PDF only */}
             <div className="space-y-1">
               <label className="text-sm text-gray-400">
                 Payment Bank Account
@@ -466,7 +466,7 @@ export default function NewQuotationPage() {
                 onChange={handleFormChange}
                 className="w-full bg-transparent border border-border rounded-xl px-4 py-2.5 outline-none focus:border-brand-500 transition-colors appearance-none"
               >
-                <option value="" className="bg-card text-gray-400">— No bank account —</option>
+                <option value="" className="bg-card text-gray-400">- No bank account -</option>
                 {bankAccounts.map(acc => (
                   <option key={acc.id} value={String(acc.id)} className="bg-card text-foreground">
                     {acc.name} · {acc.bank} · {acc.number}

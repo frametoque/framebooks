@@ -341,8 +341,8 @@ export function PaymentsClient({
                     </td>
 
                     <td className="p-4">
-                      <div className="font-semibold text-foreground">{p.tenant_name || "—"}</div>
-                      <div className="text-xs text-muted-foreground">{p.user_email || "—"}</div>
+                      <div className="font-semibold text-foreground">{p.tenant_name || "-"}</div>
+                      <div className="text-xs text-muted-foreground">{p.user_email || "-"}</div>
                     </td>
 
                     <td className="p-4">
@@ -657,11 +657,11 @@ export function PaymentsClient({
             <div className="p-3.5 rounded-2xl bg-muted/30 border border-border space-y-2">
               <div className="flex justify-between items-center text-xs">
                 <span className="text-muted-foreground font-medium">Tenant / Business:</span>
-                <span className="font-bold text-foreground">{approveModalPay.tenant_name || "—"}</span>
+                <span className="font-bold text-foreground">{approveModalPay.tenant_name || "-"}</span>
               </div>
               <div className="flex justify-between items-center text-xs">
                 <span className="text-muted-foreground font-medium">User Email:</span>
-                <span className="text-foreground">{approveModalPay.user_email || "—"}</span>
+                <span className="text-foreground">{approveModalPay.user_email || "-"}</span>
               </div>
               <div className="flex justify-between items-center text-xs">
                 <span className="text-muted-foreground font-medium">Plan:</span>

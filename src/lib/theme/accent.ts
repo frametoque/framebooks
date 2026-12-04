@@ -85,7 +85,7 @@ export const F1_PALETTE_GROUP: ColorPaletteGroup = {
   name: "F1: The Movie",
   tagline: "High-Octane Cinematic Racing Tones",
   badge: "Cinema Edition",
-  description: "Official color palette inspired by F1: The Movie — Deep Crimson, Paddock White, Championship Gold, Warm Bronze, and Carbon Black.",
+  description: "Official color palette inspired by F1: The Movie - Deep Crimson, Paddock White, Championship Gold, Warm Bronze, and Carbon Black.",
   gradient: "linear-gradient(135deg, #8C3041 0%, #F2F2F2 25%, #D9C077 50%, #A6877C 75%, #0D0D0D 100%)",
   presets: [
     {
@@ -129,9 +129,9 @@ export const F1_PALETTE_GROUP: ColorPaletteGroup = {
 export const SL_CRICKET_PALETTE_GROUP: ColorPaletteGroup = {
   id: "sl_cricket",
   name: "SL Cricket",
-  tagline: "Lions of Cricket — National Blue & Gold",
+  tagline: "Lions of Cricket - National Blue & Gold",
   badge: "Sports Edition",
-  description: "Official colors inspired by Sri Lanka Cricket — Royal Ocean Blue, Deep Navy, Tangerine Yellow, Lion Orange, Crimson Maroon, and Pure White.",
+  description: "Official colors inspired by Sri Lanka Cricket - Royal Ocean Blue, Deep Navy, Tangerine Yellow, Lion Orange, Crimson Maroon, and Pure White.",
   gradient: "linear-gradient(135deg, #0A50A1 0%, #15295E 25%, #FFCC00 50%, #CC6600 75%, #8C0026 100%)",
   presets: [
     {
@@ -182,9 +182,9 @@ export const SL_CRICKET_PALETTE_GROUP: ColorPaletteGroup = {
 export const SL_FLAG_PALETTE_GROUP: ColorPaletteGroup = {
   id: "sl_flag",
   name: "Sri Lanka Flag",
-  tagline: "National Pride — Lion, Saffron & Teal",
+  tagline: "National Pride - Lion, Saffron & Teal",
   badge: "National Heritage",
-  description: "Official colors inspired by the National Flag of Sri Lanka — Dark Red Maroon, Yellow Gold, Saffron Orange, Green Teal, and Pitch Black.",
+  description: "Official colors inspired by the National Flag of Sri Lanka - Dark Red Maroon, Yellow Gold, Saffron Orange, Green Teal, and Pitch Black.",
   gradient: "linear-gradient(135deg, #8D153A 0%, #FFBE29 25%, #EB7400 50%, #00534E 75%, #000000 100%)",
   presets: [
     {
@@ -228,9 +228,9 @@ export const SL_FLAG_PALETTE_GROUP: ColorPaletteGroup = {
 export const CHRISTMAS_PALETTE_GROUP: ColorPaletteGroup = {
   id: "christmas",
   name: "Christmas",
-  tagline: "Holiday Festive Magic — Santa Red & Evergreen Pine",
+  tagline: "Holiday Festive Magic - Santa Red & Evergreen Pine",
   badge: "Holiday Edition",
-  description: "Official festive palette inspired by Christmas — Santa Crimson Red (main), Deep Pine Green (#062601), Mulled Wine Berry, Gingerbread Cream, and Winter Snow.",
+  description: "Official festive palette inspired by Christmas - Santa Crimson Red (main), Deep Pine Green (#062601), Mulled Wine Berry, Gingerbread Cream, and Winter Snow.",
   gradient: "linear-gradient(135deg, #A60311 0%, #73020C 25%, #062601 50%, #F2C49B 75%, #F2F2F2 100%)",
   presets: [
     {

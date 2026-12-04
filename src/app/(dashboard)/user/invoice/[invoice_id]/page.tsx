@@ -678,7 +678,7 @@ export default function AdminInvoicePage() {
                   items.push({
                     key: lf.key,
                     label: lf.label,
-                    value: formatted ?? "—",
+                    value: formatted ?? "-",
                   });
                 }
 

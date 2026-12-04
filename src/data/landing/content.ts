@@ -243,7 +243,7 @@ export const comparison = [
 export const faqs = [
   {
     q: 'Who is Framebooks designed for?',
-    a: 'Any Sri Lankan business that wants their money, inventory, and sales in one place — retailers, agencies, studios, contractors, and growing brands.'
+    a: 'Any Sri Lankan business that wants their money, inventory, and sales in one place - retailers, agencies, studios, contractors, and growing brands.'
   },
   {
     q: 'Does it work natively in Sri Lankan Rupees?',
@@ -271,7 +271,7 @@ export const faqs = [
   },
   {
     q: 'How do quotations turn into invoices?',
-    a: 'With one click. When a client approves your quote, convert it to an invoice immediately — all line items and pricing carry over automatically.'
+    a: 'With one click. When a client approves your quote, convert it to an invoice immediately - all line items and pricing carry over automatically.'
   },
   {
     q: 'Can I restrict what my team members see?',

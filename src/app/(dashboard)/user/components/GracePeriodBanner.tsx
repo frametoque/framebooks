@@ -46,7 +46,7 @@ export function GracePeriodBanner() {
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="font-bold text-sm sm:text-base text-foreground">
-                  Pending Payment Notice — View-Only Mode
+                  Pending Payment Notice - View-Only Mode
                 </h3>
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30">
                   Payment Required

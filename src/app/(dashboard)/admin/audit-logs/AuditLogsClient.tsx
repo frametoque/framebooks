@@ -155,11 +155,11 @@ export function AuditLogsClient({
                     </td>
 
                     <td className="p-4 text-xs text-muted-foreground capitalize">
-                      {l.target_type ? `${l.target_type} #${l.target_id || ''}` : "—"}
+                      {l.target_type ? `${l.target_type} #${l.target_id || ''}` : "-"}
                     </td>
 
                     <td className="p-4 text-xs font-mono text-muted-foreground">
-                      {l.ip_address || "—"}
+                      {l.ip_address || "-"}
                     </td>
 
                     <td className="p-4 text-xs text-muted-foreground">
@@ -182,7 +182,7 @@ export function AuditLogsClient({
                           <span>View state</span>
                         </button>
                       ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
+                        <span className="text-xs text-muted-foreground">-</span>
                       )}
                     </td>
                   </tr>

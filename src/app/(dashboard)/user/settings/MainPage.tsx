@@ -948,7 +948,7 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
         const data = await res.json();
 
         if (res.ok && data.success) {
-          // Update formData immediately from the returned profile — no refresh needed
+          // Update formData immediately from the returned profile - no refresh needed
           applyProfile(data.profile);
           setUserNameSuccess(true);
           setTimeout(() => setUserNameSuccess(false), 3000);
@@ -3585,7 +3585,7 @@ function BillingView({
                           </td>
                           <td className="py-3 px-3 font-semibold text-foreground text-xs whitespace-nowrap">{row.plan_name}</td>
                           <td className="py-3 px-3 font-bold text-foreground text-xs whitespace-nowrap">
-                            {row.amount ? `${Number(row.amount).toLocaleString()} LKR` : "—"}
+                            {row.amount ? `${Number(row.amount).toLocaleString()} LKR` : "-"}
                           </td>
                           <td className="py-3 px-3 text-xs text-muted-foreground whitespace-nowrap">
                             {row.method ? row.method : row.provider ? `${row.provider} (Card)` : "Card"}

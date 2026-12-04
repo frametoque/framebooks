@@ -1895,7 +1895,7 @@ export async function getClientById(clientId: string) {
     ORDER BY date DESC, created_at DESC, id DESC
   `;
 
-  // Build unified orders list — skip income rows already represented by a linked invoice
+  // Build unified orders list - skip income rows already represented by a linked invoice
   const invoiceIds = new Set(invoices.map((r: any) => r.id));
 
   const invoiceOrders = invoices.map((r: any) => ({
@@ -1970,7 +1970,7 @@ export async function createInvoice(invoiceData: any, lineItems: any[]) {
   if (!limitCheck.allowed) return { error: limitCheck.error };
 
   const tenantId = await getTenantId();
-  // Upsert client — also save billing address if provided
+  // Upsert client - also save billing address if provided
   let resolvedClientId = invoiceData.clientId || null;
   const existingClient = invoiceData.userEmail
     ? await sql`SELECT id FROM clients WHERE LOWER(email) = LOWER(${invoiceData.userEmail}) AND tenant_id = ${tenantId}`
@@ -2987,7 +2987,7 @@ export async function confirmQuotation(quotationId: number, quotationData: any, 
   }
 
   const userEmail = q.email || null;
-  if (!userEmail) throw new Error("Quotation has no linked client email — please assign a client before confirming");
+  if (!userEmail) throw new Error("Quotation has no linked client email - please assign a client before confirming");
 
   const amount   = parseFloat(q.amount   || 0);
   const discountVal = parseFloat(q.discount || 0);

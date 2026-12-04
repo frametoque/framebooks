@@ -1672,7 +1672,7 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
                         className="w-full flex items-center justify-between p-2 rounded-xl border border-border/70 bg-card/35 hover:bg-card/70 hover:border-brand-500/50 text-left transition-all text-xs font-medium text-foreground cursor-grab active:cursor-grabbing group shadow-2xs"
                         title={
                           pb.type === "custom_field"
-                            ? "Dynamic input field — prompts for data on invoice create page"
+                            ? "Dynamic input field - prompts for data on invoice create page"
                             : pb.type === "text_block"
                             ? "Static text printed on every invoice"
                             : "Drag and drop onto canvas or click to add"
@@ -3867,7 +3867,7 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
                                 }}
                                 className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
                               >
-                                <option value="">— Define custom on this layout —</option>
+                                <option value="">- Define custom on this layout -</option>
                                 {availableCustomFields.map((f) => (
                                   <option key={f.key} value={f.key}>
                                     {f.label} ({f.type})
@@ -3975,7 +3975,7 @@ export default function BuilderClient({ initialLayout, layoutId }: BuilderClient
                                 onChange={(e) => updateBlockProps({ defaultValue: e.target.value })}
                                 className="w-full bg-card/40 border border-border rounded-xl px-2.5 py-1.5 text-xs text-foreground focus:border-brand-500 outline-none"
                               >
-                                <option value="">— No default —</option>
+                                <option value="">- No default -</option>
                                 {currentOptions.map((opt, idx) => (
                                   <option key={idx} value={opt}>
                                     {opt}

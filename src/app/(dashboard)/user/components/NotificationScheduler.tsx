@@ -11,7 +11,7 @@ import { checkAndProcessRecurringExpenses } from "@/app/(dashboard)/user/actions
 
 /**
  * Lightweight client-side notification scheduler.
- * Runs in the user's browser while active — ZERO Vercel background tasks or CPU consumption.
+ * Runs in the user's browser while active - ZERO Vercel background tasks or CPU consumption.
  */
 export function NotificationScheduler() {
   const processedRef = useRef(false);

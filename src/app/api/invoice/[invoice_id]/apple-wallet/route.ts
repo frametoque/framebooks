@@ -104,7 +104,7 @@ export async function POST(
   /* 1. Authenticate (session context) */
   const { userId, session } = await auth();
   if (!userId && !session?.user) {
-    return NextResponse.json({ error: "Unauthorized — please sign in" }, { status: 401 });
+    return NextResponse.json({ error: "Unauthorized - please sign in" }, { status: 401 });
   }
   const userEmail = session?.user?.email;
   if (!userEmail) {
@@ -253,7 +253,7 @@ export async function POST(
 
     const backLines = [
       `Invoice ID: ${invoice_id}`,
-      `Project: ${invoice.project_name ?? "—"}`,
+      `Project: ${invoice.project_name ?? "-"}`,
       `Date: ${formatDate(invoice.date)}`,
       `Subtotal: ${formatMoney(subtotal, currency)}`,
       ...(discount > 0 ? [`Discount: −${formatMoney(discount, currency)}`] : []),

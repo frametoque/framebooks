@@ -981,7 +981,7 @@ export default function OnboardingPage() {
                         </li>
                       ))}
                       </ul>
-                      {/* Fade gradient — signals more features below */}
+                      {/* Fade gradient - signals more features below */}
                       <div className={`pointer-events-none absolute bottom-0 left-0 right-0 h-10 bg-gradient-to-t ${isSelected ? "from-[#f0fdf6]" : "from-white"} to-transparent rounded-b-xl`} />
                     </div>
 
@@ -1081,7 +1081,7 @@ export default function OnboardingPage() {
               </div>
             </div>
 
-            {/* ── Coupon section — inline on desktop, hidden on mobile (in sticky CTA) ── */}
+            {/* ── Coupon section - inline on desktop, hidden on mobile (in sticky CTA) ── */}
             <div className="hidden md:block max-w-md mx-auto w-full space-y-2 mb-1 md:shrink-0">
               <div className="p-3.5 rounded-2xl bg-white border border-[#E5E7EB] shadow-2xs space-y-2">
                 <div className="flex items-center justify-between">
@@ -1214,7 +1214,7 @@ export default function OnboardingPage() {
               <div className="flex items-baseline gap-1">
                 <span className="text-sm font-black text-[#082830]">{selectedPlan}{includePos ? " + POS" : ""}</span>
                 <span className="text-xs text-gray-500">
-                  — {selectedPriceInfo.isFree ? "Free forever" : `LKR ${Number(selectedPriceInfo.finalPrice).toLocaleString()}/mo`}
+                  - {selectedPriceInfo.isFree ? "Free forever" : `LKR ${Number(selectedPriceInfo.finalPrice).toLocaleString()}/mo`}
                 </span>
               </div>
             </div>

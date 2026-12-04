@@ -110,7 +110,7 @@ export function InvoiceLayoutAndCustomFields({
                 }`}
               >
                 <option value="" className="bg-card text-gray-400">
-                  — Select {field.label} —
+                  - Select {field.label} -
                 </option>
                 {options.map((opt: string, idx: number) => (
                   <option key={idx} value={opt} className="bg-card text-foreground">

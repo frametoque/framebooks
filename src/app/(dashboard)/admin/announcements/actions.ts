@@ -355,7 +355,7 @@ export async function getUserNotifications() {
 
 /**
  * Lightweight client query for pending push notifications.
- * Runs in user browser upon visit — zero server cron/background CPU on Vercel.
+ * Runs in user browser upon visit - zero server cron/background CPU on Vercel.
  */
 export async function getPendingPushNotifications(): Promise<Array<{ id: number; title: string; body: string; link_url?: string | null; created_at: string }>> {
   try {

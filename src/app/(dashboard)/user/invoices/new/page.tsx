@@ -402,7 +402,7 @@ export default function NewInvoicePage() {
               </div>
             </div>
 
-            {/* Categories — full width row */}
+            {/* Categories - full width row */}
             <div className="space-y-1">
               <label className="text-sm text-gray-400">Categories</label>
               <CategoryPicker value={selectedCategories} onChange={setSelectedCategories} type="income" />
@@ -431,7 +431,7 @@ export default function NewInvoicePage() {
               </div>
             </div>
 
-            {/* Payment Bank Account — PDF only */}
+            {/* Payment Bank Account - PDF only */}
             <div className="space-y-1">
               <label className="text-sm text-gray-500 dark:text-gray-400">
                 Payment Bank Account
@@ -442,7 +442,7 @@ export default function NewInvoicePage() {
                 onChange={handleFormChange}
                 className="w-full bg-card border border-border rounded-xl px-4 py-2.5 outline-none focus:border-brand-500 transition-colors appearance-none shadow-2xs"
               >
-                <option value="" className="bg-card text-gray-400">— No bank account —</option>
+                <option value="" className="bg-card text-gray-400">- No bank account -</option>
                 {bankAccounts.map(acc => (
                   <option key={acc.id} value={acc.id} className="bg-card text-foreground">
                     {acc.name} · {acc.bank} · {acc.number}

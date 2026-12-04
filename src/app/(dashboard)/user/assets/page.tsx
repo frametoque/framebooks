@@ -500,7 +500,7 @@ export default function AssetsInventoryPage() {
                         {item.purchase_price !== null && item.purchase_price !== undefined ? (
                           <div className="font-bold text-foreground">{formatLKR(item.purchase_price)}</div>
                         ) : (
-                          <div className="text-gray-400 text-xs">—</div>
+                          <div className="text-gray-400 text-xs">-</div>
                         )}
                         {item.purchase_date && (
                           <div className="text-[11px] text-gray-400 mt-0.5">
@@ -542,7 +542,7 @@ export default function AssetsInventoryPage() {
                             <span>Warranty File</span>
                           </button>
                         ) : (
-                          <span className="text-xs text-gray-400 dark:text-gray-600">—</span>
+                          <span className="text-xs text-gray-400 dark:text-gray-600">-</span>
                         )}
                       </td>
                       <td className="py-4 px-6 text-right">
@@ -740,7 +740,7 @@ export default function AssetsInventoryPage() {
                       onChange={e => setFormData(prev => ({ ...prev, expense_id: e.target.value }))}
                       className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-sm text-foreground focus:outline-none focus:border-brand-500 shadow-2xs"
                     >
-                      <option value="" className="bg-card text-gray-400">— None —</option>
+                      <option value="" className="bg-card text-gray-400">- None -</option>
                       {expenses.map(exp => (
                         <option key={exp.id} value={String(exp.id)} className="bg-card text-foreground">
                           {exp.date} · {exp.description} · {formatLKR(exp.amount)}
@@ -858,7 +858,7 @@ export default function AssetsInventoryPage() {
         <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200" onClick={() => setViewingItem(null)}>
           <div className="bg-card border border-border rounded-3xl w-full max-w-5xl max-h-[90vh] shadow-2xl overflow-hidden flex flex-col md:flex-row" onClick={e => e.stopPropagation()}>
             
-            {/* Left Panel — Asset Info */}
+            {/* Left Panel - Asset Info */}
             <div className="w-full md:w-80 shrink-0 bg-black/[0.02] dark:bg-card border-b md:border-b-0 md:border-r border-border p-6 flex flex-col gap-5 overflow-y-auto">
               <div className="flex items-start justify-between">
                 <div>
@@ -929,7 +929,7 @@ export default function AssetsInventoryPage() {
               </div>
             </div>
 
-            {/* Right Panel — Tabs for Invoice / Warranty */}
+            {/* Right Panel - Tabs for Invoice / Warranty */}
             <div className="flex-1 flex flex-col overflow-hidden bg-card">
               {/* Tabs */}
               <div className="flex items-center gap-1 px-6 pt-5 border-b border-border shrink-0">

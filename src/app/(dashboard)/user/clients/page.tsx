@@ -202,7 +202,7 @@ export default function ClientsPage() {
     },
     {
       label: "Top by Revenue",
-      value: topClient ? topClient.name : "—",
+      value: topClient ? topClient.name : "-",
       sub: topClient ? formatLKR(topClient.revenue) : null,
       icon: Crown,
       color: "text-amber-700 dark:text-amber-400",
@@ -210,7 +210,7 @@ export default function ClientsPage() {
     },
     {
       label: "Highest Value",
-      value: topClient ? formatLKR(topClient.revenue) : "—",
+      value: topClient ? formatLKR(topClient.revenue) : "-",
       sub: topClient ? topClient.name : null,
       icon: Sparkles,
       color: "text-emerald-700 dark:text-green-400",
@@ -218,7 +218,7 @@ export default function ClientsPage() {
     },
     {
       label: "Recent Client",
-      value: recentClient ? recentClient.name : "—",
+      value: recentClient ? recentClient.name : "-",
       sub: recentClient ? recentClient.email : null,
       icon: MdAccessTime,
       color: "text-blue-700 dark:text-blue-400",
@@ -281,7 +281,7 @@ export default function ClientsPage() {
                 const linked = isLinked(client);
                 const isDeleting = deletingId === client.id;
                 const deleteTitle = linked
-                  ? `Cannot delete — this client has linked invoices, income, or active work`
+                  ? `Cannot delete - this client has linked invoices, income, or active work`
                   : `Delete ${client.name}`;
 
                 return (
@@ -297,10 +297,10 @@ export default function ClientsPage() {
                     <td className="p-4 text-sm text-gray-700 dark:text-gray-300 hidden md:table-cell">
                       {client.company
                         ? <span className="text-emerald-700 dark:text-brand-400 font-medium">{client.company}</span>
-                        : <span className="text-gray-400 dark:text-gray-600">—</span>}
+                        : <span className="text-gray-400 dark:text-gray-600">-</span>}
                     </td>
                     <td className="p-4 text-sm text-gray-700 dark:text-gray-300 hidden sm:table-cell">
-                      {client.phone || <span className="text-gray-400 dark:text-gray-600">—</span>}
+                      {client.phone || <span className="text-gray-400 dark:text-gray-600">-</span>}
                     </td>
                     <td className="p-4 hidden lg:table-cell">
                       {client.active
@@ -326,7 +326,7 @@ export default function ClientsPage() {
                               <Edit2 className="w-4 h-4" />
                             </button>
 
-                            {/* Delete — disabled if linked */}
+                            {/* Delete - disabled if linked */}
                             <button
                               onClick={() => !linked && !isDeleting && handleDelete(client)}
                               title={deleteTitle}
@@ -393,7 +393,7 @@ export default function ClientsPage() {
 
             {/* Modal Body */}
             <div className="p-6 overflow-y-auto flex-1 space-y-4">
-              {/* Email change cascade warning — only shown in edit mode */}
+              {/* Email change cascade warning - only shown in edit mode */}
               {editingId && (
                 <div className="flex items-start gap-3 px-4 py-3 bg-amber-500/10 border border-amber-500/20 rounded-2xl">
                   <span className="text-amber-600 dark:text-amber-400 text-lg leading-none mt-0.5">⚠</span>

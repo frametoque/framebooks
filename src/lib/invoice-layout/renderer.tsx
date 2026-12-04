@@ -1523,7 +1523,7 @@ export function InvoiceRenderer({
         } else if (hasDefault) {
           displayVal = String(defaultVal);
         } else {
-          displayVal = isInteractive ? `[${label}]` : "—";
+          displayVal = isInteractive ? `[${label}]` : "-";
         }
         const valWeight = styles.fontWeight || "semibold";
         const valStyle = styles.fontStyle || "normal";

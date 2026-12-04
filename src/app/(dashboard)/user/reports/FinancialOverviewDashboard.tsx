@@ -738,7 +738,7 @@ export default function FinancialOverviewDashboard({
             <p className="text-base font-bold tracking-tight tabular-nums" style={{ color: accent }}>
               {formatCurrencyLKR(heroInsights.bestIncome.value)}
             </p>
-            <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">{heroInsights.bestIncome.name || "—"}</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">{heroInsights.bestIncome.name || "-"}</p>
           </div>
 
           <div className="bg-black/[0.02] dark:bg-card border border-border rounded-2xl p-3.5 shadow-2xs">
@@ -746,7 +746,7 @@ export default function FinancialOverviewDashboard({
             <p className="text-base font-bold text-rose-500 dark:text-rose-400 tracking-tight tabular-nums">
               {formatCurrencyLKR(heroInsights.highestSpending.value)}
             </p>
-            <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">{heroInsights.highestSpending.name || "—"}</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">{heroInsights.highestSpending.name || "-"}</p>
           </div>
 
           <div className="bg-black/[0.02] dark:bg-card border border-border rounded-2xl p-3.5 shadow-2xs">
@@ -755,7 +755,7 @@ export default function FinancialOverviewDashboard({
               {heroInsights.mostProfitable.value < 0 ? "-" : "+"}
               {formatCurrencyLKR(Math.abs(heroInsights.mostProfitable.value))}
             </p>
-            <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">{heroInsights.mostProfitable.name || "—"}</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">{heroInsights.mostProfitable.name || "-"}</p>
           </div>
 
           <div className="bg-black/[0.02] dark:bg-card border border-border rounded-2xl p-3.5 shadow-2xs">

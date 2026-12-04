@@ -231,7 +231,7 @@ export function notifyScheduledExpenses(
 
 /**
  * Checks for newly published broadcast push notifications from the admin dashboard.
- * Runs strictly client-side when the user has an active tab — ZERO Vercel background tasks or CPU.
+ * Runs strictly client-side when the user has an active tab - ZERO Vercel background tasks or CPU.
  */
 export async function checkAndTriggerAdminPushNotifications(): Promise<void> {
   if (!isPushSupported() || Notification.permission !== "granted") {

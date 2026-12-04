@@ -364,7 +364,7 @@ export default function AppearanceTab({ initialAccent, canManage = true, isProPl
             {!isProPlus && (
               <span className="text-xs text-amber-500 flex items-center gap-1.5 font-medium">
                 <Lock className="w-3.5 h-3.5" />
-                <span>Preview Mode — Upgrade to Pro to save</span>
+                <span>Preview Mode - Upgrade to Pro to save</span>
               </span>
             )}
           </div>

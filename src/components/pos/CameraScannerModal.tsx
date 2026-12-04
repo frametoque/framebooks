@@ -103,7 +103,7 @@ function tryZxingDecode(
     const txt = res?.getText();
     if (txt) return txt;
   } catch {
-    // Not found with GlobalHistogramBinarizer — try HybridBinarizer
+    // Not found with GlobalHistogramBinarizer - try HybridBinarizer
   }
 
   try {

@@ -8,7 +8,7 @@ const ISSUER_ID    = (process.env.GOOGLE_WALLET_ISSUER_ID    ?? "").trim();
 const CLIENT_EMAIL = (process.env.GOOGLE_WALLET_CLIENT_EMAIL ?? "").trim();
 const PRIVATE_KEY  = (process.env.GOOGLE_WALLET_PRIVATE_KEY  ?? "").trim().replace(/\\n/g, "\n");
 const APP_URL      = (process.env.NEXT_PUBLIC_APP_URL         ?? "").trim();
-// Public-facing URL for wallet images — must be accessible by Google's servers.
+// Public-facing URL for wallet images - must be accessible by Google's servers.
 // In dev, set WALLET_ASSET_BASE_URL=https://ft.online (or your deployed domain).
 const ASSET_URL    = (process.env.WALLET_ASSET_BASE_URL ?? APP_URL).trim();
 
@@ -26,7 +26,7 @@ function getAuthClient() {
   });
 }
 
-/* ── Sign a JWT using Node crypto — works with PKCS8 natively ── */
+/* ── Sign a JWT using Node crypto - works with PKCS8 natively ── */
 function signJwt(payload: object): string {
   const header    = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
   const body      = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -177,7 +177,7 @@ function buildPassObject(invoice: Record<string, any>) {
       {
         id: "invoice_id",
         header: "Invoice ID",
-        body: invoice.invoice_id ?? "—",
+        body: invoice.invoice_id ?? "-",
       },
       {
         id: "issued",
@@ -237,7 +237,7 @@ export async function POST(
     /* 3. Build pass object */
     const passObject = buildPassObject(invoice);
 
-    /* 4. Sign JWT using Node crypto — no extra packages, PKCS8 native */
+    /* 4. Sign JWT using Node crypto - no extra packages, PKCS8 native */
     const claims = {
       iss: CLIENT_EMAIL,
       aud: "google",

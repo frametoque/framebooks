@@ -30,7 +30,7 @@ export function buildClientInvoiceEmail({
   const formattedAmount = formatLkr(amount);
   const cleanBusiness = businessName?.trim() || "Your vendor";
   const subject = `Invoice ${invoiceNumber} from ${cleanBusiness}`;
-  const preheader = `Due ${dueDate} — ${formattedAmount}`;
+  const preheader = `Due ${dueDate} - ${formattedAmount}`;
 
   const greeting = clientName?.trim() ? `Hi ${clientName.trim()},` : "Hi,";
 
