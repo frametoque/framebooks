@@ -1,4 +1,4 @@
-import sql from "@/lib/db";
+import sql, { cachedQuery } from "@/lib/db";
 import { ensurePosSchema } from "./db-init";
 
 export interface PosAddonStatus {
@@ -24,31 +24,35 @@ export interface PosAddonPricing {
 
 /**
  * Single source of truth for POS Add-on pricing.
- * Reads dynamically from system_addons table with robust defaults.
+ * Reads dynamically from system_addons table with caching and robust defaults.
  */
 export async function getPosAddonPricing(): Promise<PosAddonPricing> {
   try {
-    await ensurePosSchema();
-    const rows = await sql`
-      SELECT key, name, description, price_monthly, price_yearly, is_active, compatible_plans
-      FROM system_addons
-      WHERE key = 'pos'
-      LIMIT 1
-    `;
-    if (rows.length > 0) {
-      const row = rows[0];
-      const monthly = Number(row.price_monthly) || 3000;
-      const yearly = Number(row.price_yearly) || (monthly * 10);
-      return {
-        key: row.key || 'pos',
-        name: row.name || 'Point of Sale (POS)',
-        description: row.description || 'Complete Cloud Point of Sale add-on for retail counters, fast barcode scanning, receipt printing, and live stock tracking.',
-        priceMonthly: monthly,
-        priceYearly: yearly,
-        isActive: row.is_active !== false,
-        compatiblePlans: Array.isArray(row.compatible_plans) ? row.compatible_plans : ['pro', 'pro_plus'],
-      };
-    }
+    return await cachedQuery(
+      async () => {
+        const rows = await sql`
+          SELECT key, name, description, price_monthly, price_yearly, is_active, compatible_plans
+          FROM system_addons
+          WHERE key = 'pos'
+          LIMIT 1
+        `;
+        if (rows.length === 0) throw new Error("POS addon row not found");
+        const row = rows[0];
+        const monthly = Number(row.price_monthly) || 3000;
+        const yearly = Number(row.price_yearly) || (monthly * 10);
+        return {
+          key: row.key || 'pos',
+          name: row.name || 'Point of Sale (POS)',
+          description: row.description || 'Complete Cloud Point of Sale add-on for retail counters, fast barcode scanning, receipt printing, and live stock tracking.',
+          priceMonthly: monthly,
+          priceYearly: yearly,
+          isActive: row.is_active !== false,
+          compatiblePlans: Array.isArray(row.compatible_plans) ? row.compatible_plans : ['pro', 'pro_plus'],
+        };
+      },
+      ["pos-addon-pricing"],
+      3600
+    );
   } catch (err) {
     console.warn("[getPosAddonPricing] Notice:", err);
   }

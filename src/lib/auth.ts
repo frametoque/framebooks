@@ -72,23 +72,8 @@ export const authOptions: NextAuthOptions = {
         }
         if (token?.picture) {
           session.user.image = token.picture as string;
-          try {
-            await sql`
-              UPDATE users 
-              SET avatar_url = COALESCE(avatar_url, ${token.picture as string}) 
-              WHERE LOWER(email) = ${email} AND avatar_url IS NULL
-            `;
-          } catch {}
         }
         if (token?.name) session.user.name = token.name as string;
-
-        // Keep last_login_at updated on active user sessions (throttled to 1 hour)
-        sql`
-          UPDATE users 
-          SET last_login_at = NOW() 
-          WHERE LOWER(email) = ${email} 
-            AND (last_login_at IS NULL OR last_login_at < NOW() - INTERVAL '1 hour')
-        `.catch(() => {});
 
         // Always sync tenant_id and role from users so workspace switching reflects immediately
         try {

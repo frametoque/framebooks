@@ -25,17 +25,18 @@ export const metadata = {
   },
 };
 
-import React from 'react'
+import React, { Suspense } from 'react'
 import Login from "./MainPage"
+
+export function generateStaticParams() {
+  return [{ rest: [] }];
+}
 
 function page() {
   return (
-    <>
-    
-     <Login />
-        
-    </>
-   
+    <Suspense fallback={<div className="min-h-screen bg-[#F9FAFB]" />}>
+      <Login />
+    </Suspense>
   )
 }
 

@@ -1009,6 +1009,8 @@ async function ensureScheduledExpensesTable() {
   if (scheduledExpensesTableChecked) return;
   scheduledExpensesTableChecked = true;
   try {
+    const probe = await sql`SELECT to_regclass('public.scheduled_expenses') IS NOT NULL AS exists`;
+    if (probe[0]?.exists) return;
     await sql`
       CREATE TABLE IF NOT EXISTS scheduled_expenses (
         id SERIAL PRIMARY KEY,
@@ -1681,11 +1683,6 @@ export async function getInvoiceByIdAdmin(invoiceId: string) {
 // -- CLIENTS --
 export async function getClients() {
   const tenantId = await getTenantId();
-
-  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS phone_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS address_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS billing_address_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS tax_id_enc TEXT`.catch(() => {});
 
   const rows = await sql`
     SELECT c.id,

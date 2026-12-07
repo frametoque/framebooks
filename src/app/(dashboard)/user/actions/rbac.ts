@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { auth } from '@/lib/auth';
 import sql from "@/lib/db";
 import { getPosAddonStatus } from "@/lib/pos/entitlement";
@@ -45,9 +46,9 @@ export type PosPermission =
   | 'stock.manage';
 
 /**
- * Gets the current user's role and tenant ID.
+ * Gets the current user's role and tenant ID (memoized per request).
  */
-export async function getUserContext() {
+export const getUserContext = cache(async function getUserContext() {
   const { userId, session } = await auth();
   if (!userId && !session?.user?.email) return { userId: null, role: null, tenantId: null };
 
@@ -73,7 +74,7 @@ export async function getUserContext() {
     tenantId: userRows[0].tenant_id,
     role: userRows[0].role as Role
   };
-}
+});
 
 /**
  * Fetch permissions payload for role.
@@ -249,8 +250,9 @@ export async function isCashierOnlyUser(role: Role | null, tenantId: number | nu
 
 /**
  * Checks whether the tenant's workspace is in read-only mode (e.g. pending payment or grace period expired).
+ * Memoized per request so consecutive permission checks do not re-query tenants/subscriptions.
  */
-export async function checkTenantReadOnly(tenantId: number | string | null): Promise<boolean> {
+export const checkTenantReadOnly = cache(async function checkTenantReadOnly(tenantId: number | string | null): Promise<boolean> {
   if (!tenantId) return false;
   try {
     const tenantRows = await sql`SELECT plan, plan_expires_at, payment_status FROM tenants WHERE id = ${tenantId} LIMIT 1`;
@@ -295,7 +297,7 @@ export async function checkTenantReadOnly(tenantId: number | string | null): Pro
     console.error("Error checking tenant read-only state:", err);
     return false;
   }
-}
+});
 
 /**
  * Reusable server-side permission guard.

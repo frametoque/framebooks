@@ -15,23 +15,30 @@ export async function getInventoryItems() {
   if (!inventoryColumnsChecked) {
     inventoryColumnsChecked = true;
     try {
-      await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS purchase_invoice_url TEXT`;
-      await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS warranty_letter_url TEXT`;
-      await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS expense_id INTEGER`;
-      await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS tenant_id INTEGER`;
-      await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS is_asset BOOLEAN DEFAULT FALSE`;
-      await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS location VARCHAR(150)`;
-      await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS assigned_to VARCHAR(150)`;
-      await sql`UPDATE inventory SET tenant_id = ${tenantId} WHERE tenant_id IS NULL`.catch(() => {});
-      // Ensure any item created with warranty document or linked expense is marked as an internal asset
-      await sql`
-        UPDATE inventory 
-        SET is_asset = TRUE 
-        WHERE is_asset IS NULL 
-          AND ((warranty_letter_url IS NOT NULL AND warranty_letter_url != '') OR expense_id IS NOT NULL)
-      `.catch(() => {});
+      const colProbe = await sql`
+        SELECT EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'inventory' AND column_name = 'assigned_to'
+        ) AS ready
+      `;
+      if (!colProbe[0]?.ready) {
+        await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS purchase_invoice_url TEXT`;
+        await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS warranty_letter_url TEXT`;
+        await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS expense_id INTEGER`;
+        await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS tenant_id INTEGER`;
+        await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS is_asset BOOLEAN DEFAULT FALSE`;
+        await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS location VARCHAR(150)`;
+        await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS assigned_to VARCHAR(150)`;
+        await sql`UPDATE inventory SET tenant_id = ${tenantId} WHERE tenant_id IS NULL`.catch(() => {});
+        await sql`
+          UPDATE inventory 
+          SET is_asset = TRUE 
+          WHERE is_asset IS NULL 
+            AND ((warranty_letter_url IS NOT NULL AND warranty_letter_url != '') OR expense_id IS NOT NULL)
+        `.catch(() => {});
+      }
     } catch (e) {
-      console.error("Failed to add columns to inventory", e);
+      console.error("Failed to check inventory columns", e);
     }
   }
 

@@ -1,5 +1,5 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { unstable_cache } from "next/cache";
+import { auth } from "@/lib/auth";
 import sql from "@/lib/db";
 import { getAdminUser } from "@/app/(dashboard)/admin/_lib/auth";
 
@@ -46,12 +46,8 @@ export function setCachedMaintenanceState(state: Partial<MaintenanceState>) {
   };
 }
 
-/**
- * Reads global maintenance state from platform_settings, falling back to the
- * last known active state if the database is temporarily unreachable during maintenance.
- */
-export async function getMaintenanceState(): Promise<MaintenanceState> {
-  try {
+const fetchMaintenanceStateCached = unstable_cache(
+  async (): Promise<MaintenanceState> => {
     const rows = await sql`
       SELECT key, value FROM platform_settings
       WHERE key IN ('maintenance_mode', 'maintenance_message', 'maintenance_allowed_tenants')
@@ -71,7 +67,19 @@ export async function getMaintenanceState(): Promise<MaintenanceState> {
       ? map.maintenance_allowed_tenants.map(String)
       : [];
 
-    const state = { active, message, allowedTenants };
+    return { active, message, allowedTenants };
+  },
+  ["maintenance-state"],
+  { tags: ["maintenance-state"], revalidate: 60 }
+);
+
+/**
+ * Reads global maintenance state from platform_settings (cached 60s + tagged), falling back to the
+ * last known active state if the database is temporarily unreachable during maintenance.
+ */
+export async function getMaintenanceState(): Promise<MaintenanceState> {
+  try {
+    const state = await fetchMaintenanceStateCached();
     setCachedMaintenanceState(state);
     return state;
   } catch {
@@ -112,7 +120,7 @@ export async function getMaintenanceAccessStatus(
   } catch {}
 
   try {
-    const session = existingSession ?? (await getServerSession(authOptions));
+    const session = existingSession ?? (await auth()).session;
     if (!session?.user?.email) {
       return { active: true, message: state.message, allowed: false };
     }

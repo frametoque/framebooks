@@ -1,9 +1,8 @@
 // src/app/(dashboard)/layout.tsx
 import React, { cache } from "react";
 import type { Metadata } from "next";
-import { headers, cookies } from "next/headers";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { headers } from "next/headers";
+import { auth } from "@/lib/auth";
 import { getAdminUser } from "@/app/(dashboard)/admin/_lib/auth";
 import { redirect } from "next/navigation";
 
@@ -15,6 +14,22 @@ import { MaintenanceScreen } from "@/components/MaintenanceScreen";
 
 export const dynamic = "force-dynamic";
 
+// Request-level memoized user + tenant lookup shared between generateMetadata and DashboardRootLayout
+const getCachedDashboardUserTenant = cache(async (email: string) => {
+  try {
+    const rows = await sql`
+      SELECT u.tenant_id, u.role, t.id as active_tenant_id, t.name as tenant_name, t.payment_status, t.accent_color
+      FROM users u
+      LEFT JOIN tenants t ON u.tenant_id = t.id
+      WHERE LOWER(u.email) = ${email.toLowerCase()}
+      LIMIT 1
+    `;
+    return rows[0] || null;
+  } catch {
+    return null;
+  }
+});
+
 export async function generateMetadata(): Promise<Metadata> {
   const headersList = await headers();
   const pathname = headersList.get("x-pathname") || headersList.get("next-url") || "";
@@ -22,19 +37,11 @@ export async function generateMetadata(): Promise<Metadata> {
     return {};
   }
 
-  const session = await getServerSession(authOptions);
+  const { session } = await auth();
   let bizName = "";
   if (session?.user?.email) {
-    try {
-      const userRows = await sql`
-        SELECT t.name as tenant_name
-        FROM users u
-        JOIN tenants t ON u.tenant_id = t.id
-        WHERE LOWER(u.email) = ${session.user.email.toLowerCase()}
-        LIMIT 1
-      `;
-      bizName = userRows[0]?.tenant_name?.trim();
-    } catch {}
+    const row = await getCachedDashboardUserTenant(session.user.email);
+    bizName = row?.tenant_name?.trim() || "";
   }
 
   return {
@@ -44,22 +51,6 @@ export async function generateMetadata(): Promise<Metadata> {
     },
   };
 }
-
-// Request-level memoized accent query to avoid duplicate database hits across layout evaluations
-const getCachedUserAccent = cache(async (email: string) => {
-  try {
-    const userRows = await sql`
-      SELECT t.accent_color
-      FROM users u
-      JOIN tenants t ON u.tenant_id = t.id
-      WHERE LOWER(u.email) = ${email.toLowerCase()}
-      LIMIT 1
-    `;
-    return userRows[0]?.accent_color || null;
-  } catch {
-    return null;
-  }
-});
 
 export default async function DashboardRootLayout({
   children,
@@ -75,14 +66,14 @@ export default async function DashboardRootLayout({
   }
 
   // Base auth check: Admin vs User routes
-  let userSession: any = null;
+  let userRow: any = null;
   if (pathname.startsWith("/admin")) {
     const admin = await getAdminUser();
     if (!admin) {
       redirect("/admin/login");
     }
   } else {
-    userSession = await getServerSession(authOptions);
+    const { session: userSession } = await auth();
     if (!userSession?.user) {
       redirect("/login");
     }
@@ -93,27 +84,20 @@ export default async function DashboardRootLayout({
       return <MaintenanceScreen message={maintenance.message} />;
     }
 
-    // Enforce that user has a valid, linked business setup
     const email = userSession.user.email?.toLowerCase();
-    const userRows = await sql`
-      SELECT u.tenant_id, u.role, t.id as active_tenant_id, t.payment_status
-      FROM users u
-      LEFT JOIN tenants t ON u.tenant_id = t.id
-      WHERE LOWER(u.email) = ${email}
-      LIMIT 1
-    `;
+    userRow = email ? await getCachedDashboardUserTenant(email) : null;
 
-    if (userRows.length === 0 || !userRows[0].tenant_id || !userRows[0].active_tenant_id) {
+    if (!userRow || !userRow.tenant_id || !userRow.active_tenant_id) {
       redirect("/onboarding");
     }
 
-    if (userRows[0].payment_status === "pending_payment") {
+    if (userRow.payment_status === "pending_payment") {
       redirect("/onboarding");
     }
 
     // Cashiers are strictly restricted to /pos; block access to dashboard and ERP pages
-    const userRole = userRows[0].role as string | null;
-    const activeTenantId = Number(userRows[0].active_tenant_id);
+    const userRole = userRow.role as string | null;
+    const activeTenantId = Number(userRow.active_tenant_id);
     const isCashierOnly = await isCashierOnlyUser(userRole, activeTenantId);
     if (isCashierOnly) {
       redirect("/pos");
@@ -122,22 +106,9 @@ export default async function DashboardRootLayout({
 
   // Resolve active workspace accent color for user dashboard (zero flash of unstyled theme)
   let accentCss = "";
-  if (!pathname.startsWith("/admin") && userSession?.user?.email) {
+  if (!pathname.startsWith("/admin") && userRow) {
     try {
-      // 1. Query database for the active tenant's true accent color
-      const dbColor = await getCachedUserAccent(userSession.user.email);
-      const resolvedColor = resolvePaletteId(dbColor) || DEFAULT_ACCENT_HEX;
-
-      // 2. Synchronize cookie to match the active tenant's color
-      try {
-        const cookieStore = await cookies();
-        cookieStore.set("fb_accent_color", resolvedColor, {
-          path: "/",
-          maxAge: 60 * 60 * 24 * 365,
-          sameSite: "lax",
-        });
-      } catch {}
-
+      const resolvedColor = resolvePaletteId(userRow.accent_color) || DEFAULT_ACCENT_HEX;
       accentCss = generateTenantThemeCss(resolvedColor);
     } catch {
       accentCss = generateTenantThemeCss(DEFAULT_ACCENT_HEX);

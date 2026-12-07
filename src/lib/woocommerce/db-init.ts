@@ -9,6 +9,15 @@ export async function ensureWooCommerceSchema() {
 
   wooInitPromise = (async () => {
     try {
+      // Fast 1-query check: skip DDL statements once tables already exist
+      const probe = await sql`
+        SELECT to_regclass('public.woocommerce_registered_webhooks') IS NOT NULL AS ready
+      `;
+      if (probe[0]?.ready) {
+        isWooSchemaInitialized = true;
+        return;
+      }
+
     // 1. Tenant-scoped WooCommerce Connections Table
     await sql`
       CREATE TABLE IF NOT EXISTS woocommerce_connections (

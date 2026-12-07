@@ -22,6 +22,11 @@ const LEGACY_TABLE_AAD_ALIASES: Record<string, string> = {
   transfers: "admin_transfers",
 };
 
+const MAX_CACHED_DEKS = 500;
+const masterKeyCache = new Map<string, Buffer>();
+const blindIndexKeyCache = new Map<string, Buffer>();
+const tenantDekCache = new Map<string, Buffer>();
+
 /**
  * Retrieves the 256-bit master key (KEK) from environment.
  * In development/test, provides a stable fallback if not explicitly configured.
@@ -32,34 +37,64 @@ function getMasterKey(): Buffer {
     throw new Error("Critical Security Misconfiguration: APP_MASTER_KEY must be configured with a 32-byte hex secret in production.");
   }
   const keyToUse = envKey || DEFAULT_DEV_KEY;
-  if (/^[0-9a-fA-F]{64}$/.test(keyToUse)) {
-    return Buffer.from(keyToUse, "hex");
-  }
-  return crypto.createHash("sha256").update(keyToUse).digest();
+  const cached = masterKeyCache.get(keyToUse);
+  if (cached) return cached;
+
+  const derived = /^[0-9a-fA-F]{64}$/.test(keyToUse)
+    ? Buffer.from(keyToUse, "hex")
+    : crypto.createHash("sha256").update(keyToUse).digest();
+
+  if (masterKeyCache.size > 10) masterKeyCache.clear();
+  masterKeyCache.set(keyToUse, derived);
+  return derived;
 }
 
 /**
  * Retrieves or derives the blind index key used for exact match lookups.
  */
 function getBlindIndexKey(): Buffer {
-  const envKey = process.env.BLIND_INDEX_KEY?.trim();
+  const envKey = process.env.BLIND_INDEX_KEY?.trim() || "";
+  const master = getMasterKey();
+  const cacheId = `${envKey}|${master.toString("hex")}`;
+  const cached = blindIndexKeyCache.get(cacheId);
+  if (cached) return cached;
+
+  let derived: Buffer;
   if (envKey && /^[0-9a-fA-F]{64}$/.test(envKey)) {
-    return Buffer.from(envKey, "hex");
+    derived = Buffer.from(envKey, "hex");
+  } else {
+    // Derive deterministically from Master Key using HKDF
+    derived = Buffer.from(
+      crypto.hkdfSync("sha256", master, "framebooks-blind-index-salt", "framebooks-blind-index-key-v1", 32)
+    );
   }
-  // Derive deterministically from Master Key using HKDF
-  return Buffer.from(
-    crypto.hkdfSync("sha256", getMasterKey(), "framebooks-blind-index-salt", "framebooks-blind-index-key-v1", 32)
-  );
+
+  if (blindIndexKeyCache.size > 10) blindIndexKeyCache.clear();
+  blindIndexKeyCache.set(cacheId, derived);
+  return derived;
 }
 
 /**
  * Derives a dedicated 256-bit Data Encryption Key (DEK) isolated per tenant.
  * Uses HKDF-SHA256 to ensure Tenant A's key can never decrypt Tenant B's data.
+ * Caches derived DEKs in memory per instance (never plaintext data).
  */
 export function getTenantDek(tenantId: string | number): Buffer {
+  const master = getMasterKey();
+  const cacheKey = `${master.toString("hex")}:${tenantId}`;
+  const cached = tenantDekCache.get(cacheKey);
+  if (cached) return cached;
+
   const salt = Buffer.from(`tenant-${tenantId}`);
   const info = Buffer.from(`framebooks-dek-v1-${tenantId}`);
-  return Buffer.from(crypto.hkdfSync("sha256", getMasterKey(), salt, info, 32));
+  const dek = Buffer.from(crypto.hkdfSync("sha256", master, salt, info, 32));
+
+  if (tenantDekCache.size >= MAX_CACHED_DEKS) {
+    const firstKey = tenantDekCache.keys().next().value;
+    if (firstKey !== undefined) tenantDekCache.delete(firstKey);
+  }
+  tenantDekCache.set(cacheKey, dek);
+  return dek;
 }
 
 /**

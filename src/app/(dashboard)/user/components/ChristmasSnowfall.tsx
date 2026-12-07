@@ -168,7 +168,7 @@ export function ChristmasSnowfall({
 
     const render = () => {
       if (document.hidden) {
-        animationId = requestAnimationFrame(render);
+        animationId = 0;
         return;
       }
 
@@ -208,11 +208,19 @@ export function ChristmasSnowfall({
       animationId = requestAnimationFrame(render);
     };
 
+    const handleVis = () => {
+      if (!document.hidden && !animationId) {
+        animationId = requestAnimationFrame(render);
+      }
+    };
+    document.addEventListener("visibilitychange", handleVis);
+
     animationId = requestAnimationFrame(render);
 
     return () => {
-      cancelAnimationFrame(animationId);
+      if (animationId) cancelAnimationFrame(animationId);
       window.removeEventListener("resize", handleResize);
+      document.removeEventListener("visibilitychange", handleVis);
     };
   }, [enabled, resolvedTheme, theme, tone]);
 

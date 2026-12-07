@@ -3,7 +3,22 @@
   "framework": "nextjs",
   "regions": ["sin1"],
   "functions": {
+    "src/app/api/cron/**/*": {
+      "maxDuration": 30
+    },
+    "src/app/api/payments/cron/**/*": {
+      "maxDuration": 30
+    },
+    "src/app/api/export/**/*": {
+      "maxDuration": 30
+    },
     "src/app/api/**/*": {
+      "maxDuration": 15
+    },
+    "src/app/(dashboard)/**/*": {
+      "maxDuration": 15
+    },
+    "src/app/pos/**/*": {
       "maxDuration": 15
     }
   },

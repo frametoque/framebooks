@@ -71,6 +71,7 @@ export default function BusinessSwitcher({ tenantInfo }: { tenantInfo: TenantInf
   const [loadingData, setLoadingData] = useState(false);
   const [businesses, setBusinesses] = useState<UserBusiness[]>([]);
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
+  const [pendingInvitesCount, setPendingInvitesCount] = useState<number>(0);
   const [hasOwnedBusiness, setHasOwnedBusiness] = useState<boolean>(true);
   
   // Actions loading states
@@ -80,13 +81,14 @@ export default function BusinessSwitcher({ tenantInfo }: { tenantInfo: TenantInf
 
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Fetch businesses & pending invites
+  // Fetch businesses & pending invites only when dropdown is opened
   const loadBusinesses = async () => {
     try {
       setLoadingData(true);
       const res = await getUserBusinesses();
       setBusinesses(res.businesses);
       setPendingInvites(res.pendingInvites);
+      setPendingInvitesCount(res.pendingInvites.length);
       setHasOwnedBusiness(res.hasOwnedBusiness);
     } catch (err) {
       console.error("Error loading businesses:", err);
@@ -96,7 +98,14 @@ export default function BusinessSwitcher({ tenantInfo }: { tenantInfo: TenantInf
   };
 
   useEffect(() => {
-    loadBusinesses();
+    import("@/lib/tenant/clientBootstrap")
+      .then(({ getDashboardBootstrap }) => getDashboardBootstrap())
+      .then((boot) => {
+        if (boot && typeof boot.pendingInvitesCount === "number") {
+          setPendingInvitesCount(boot.pendingInvitesCount);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   // Refresh data whenever dropdown opens
@@ -226,9 +235,9 @@ export default function BusinessSwitcher({ tenantInfo }: { tenantInfo: TenantInf
             <span className="text-xs text-gray-500 dark:text-gray-400">
               You're {roleText}
             </span>
-            {pendingInvites.length > 0 && (
+            {pendingInvitesCount > 0 && (
               <span className="inline-flex items-center px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-amber-500 text-black animate-pulse">
-                {pendingInvites.length} invite{pendingInvites.length > 1 ? "s" : ""}
+                {pendingInvitesCount} invite{pendingInvitesCount > 1 ? "s" : ""}
               </span>
             )}
           </div>
@@ -245,7 +254,7 @@ export default function BusinessSwitcher({ tenantInfo }: { tenantInfo: TenantInf
               fallbackClassName="w-9 h-9 rounded-lg bg-card flex items-center justify-center border border-border/50"
             />
           </div>
-          {pendingInvites.length > 0 && (
+          {pendingInvitesCount > 0 && (
             <span className="sm:hidden absolute -top-1 -right-1 w-3.5 h-3.5 bg-amber-500 rounded-full border-2 border-background animate-pulse" />
           )}
         </div>
