@@ -1,18 +1,16 @@
 "use client";
+import dynamic from "next/dynamic";
 import { Loader } from "@/components/ui/Loader";
-import RolesConfigurator from "../components/RolesConfigurator";
 
+const RolesConfigurator = dynamic(() => import("../components/RolesConfigurator"), {
+  loading: () => <div className="h-48 w-full rounded-3xl bg-muted/20 animate-pulse" />,
+});
 
 import { useState, useEffect, useRef } from "react";
 import { startRegistration } from "@simplewebauthn/browser";
 import { useSession, signOut } from 'next-auth/react';
 import { IdCard, Globe, Save, Building, Copy, Terminal, Store, Sliders, Upload, FileText, CheckCircle2, AlertCircle, X, ExternalLink, ArrowUp, ArrowDown, Palette, ChevronDown, Clock, ShieldOff, ShieldCheck, Sparkles, Info, Loader2, CreditCard, Plus, Repeat, Wallet, AlertTriangle, Tag, RefreshCw, ArrowRight, Bell, QrCode, Plug } from "lucide-react";
-import IntegrationsTab from "./IntegrationsTab";
-import { TeamPosCodeModal } from "@/components/pos/TeamPosCodeModal";
 import { MdPerson, MdMailOutline, MdKeyboardArrowRight, MdKeyboardArrowLeft, MdLocationOn, MdPhone, MdUpload, MdDownload, MdCheck, MdShowChart, MdCreditCard, MdGroup, MdBusiness, MdHistory, MdLogout, MdWarning, MdSecurity, MdDelete, MdLock, MdPointOfSale } from "react-icons/md";
-import AppearanceTab from "./AppearanceTab";
-import InvoiceLayoutTab from "./invoice-layout/InvoiceLayoutTab";
-import { NotificationsTab } from "./NotificationsTab";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { updateTenantInfo, updateTenantAccent, getTeamMembers, updateTeamMemberRole, removeTeamMember, leaveTeam, getCurrentUserRole, resetWorkspace, deleteWorkspace, deletePersonalAccount, deleteTeamInvitation } from "../actions/tenants";
@@ -23,12 +21,32 @@ import { exportData, exportReport } from "../actions/export";
 import DateRangeSelector from "../components/DateRangeSelector";
 import { getRoles } from "../actions/roles";
 import { useAppLock } from "../components/AppLockProvider";
-import AuditLogsTab from "./AuditLogsTab";
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { UpgradeOverlay } from "../components/UpgradeOverlay";
 import Image from "next/image";
 import { TenantLogo } from "@/components/TenantLogo";
 import ClientAvatar from "@/components/ClientAvatar";
+
+const IntegrationsTab = dynamic(() => import("./IntegrationsTab"), {
+  loading: () => <div className="h-64 w-full rounded-3xl bg-muted/20 animate-pulse" />,
+});
+const TeamPosCodeModal = dynamic(
+  () => import("@/components/pos/TeamPosCodeModal").then((m) => m.TeamPosCodeModal),
+  { ssr: false }
+);
+const AppearanceTab = dynamic(() => import("./AppearanceTab"), {
+  loading: () => <div className="h-64 w-full rounded-3xl bg-muted/20 animate-pulse" />,
+});
+const InvoiceLayoutTab = dynamic(() => import("./invoice-layout/InvoiceLayoutTab"), {
+  loading: () => <div className="h-64 w-full rounded-3xl bg-muted/20 animate-pulse" />,
+});
+const NotificationsTab = dynamic(
+  () => import("./NotificationsTab").then((m) => m.NotificationsTab),
+  { loading: () => <div className="h-64 w-full rounded-3xl bg-muted/20 animate-pulse" /> }
+);
+const AuditLogsTab = dynamic(() => import("./AuditLogsTab"), {
+  loading: () => <div className="h-64 w-full rounded-3xl bg-muted/20 animate-pulse" />,
+});
 
 export interface PlanViewItem {
   name: string;
@@ -1961,20 +1979,22 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
                         )}
 
                         {/* POS Manager Access Code & QR Badge Modal */}
-                        <TeamPosCodeModal
-                          isOpen={Boolean(managingPosCodeMember)}
-                          onClose={() => setManagingPosCodeMember(null)}
-                          member={managingPosCodeMember}
-                          tenantName={tenantInfo?.name || "Framebooks POS"}
-                          onUpdated={(memberId, newCode) => {
-                            setTeamMembers((prev) =>
-                              prev.map((m) => (m.id === memberId ? { ...m, pos_manager_code: newCode } : m))
-                            );
-                            if (managingPosCodeMember?.id === memberId) {
-                              setManagingPosCodeMember((prev: any) => ({ ...prev, pos_manager_code: newCode }));
-                            }
-                          }}
-                        />
+                        {managingPosCodeMember && (
+                          <TeamPosCodeModal
+                            isOpen={true}
+                            onClose={() => setManagingPosCodeMember(null)}
+                            member={managingPosCodeMember}
+                            tenantName={tenantInfo?.name || "Framebooks POS"}
+                            onUpdated={(memberId, newCode) => {
+                              setTeamMembers((prev) =>
+                                prev.map((m) => (m.id === memberId ? { ...m, pos_manager_code: newCode } : m))
+                              );
+                              if (managingPosCodeMember?.id === memberId) {
+                                setManagingPosCodeMember((prev: any) => ({ ...prev, pos_manager_code: newCode }));
+                              }
+                            }}
+                          />
+                        )}
 
                         {sentInvitations.length > 0 && (
                           <div className="mt-8 bg-card border border-border rounded-3xl p-8 shadow-xs">

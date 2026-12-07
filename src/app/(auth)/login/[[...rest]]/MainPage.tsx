@@ -69,7 +69,7 @@ export default function CustomLogin() {
     }
   }
 
-  if (status === "loading" || status === "authenticated") {
+  if (status === "authenticated") {
     return (
       <div className="min-h-screen bg-[#F9FAFB] flex items-center justify-center">
         <div className="text-center">
@@ -107,13 +107,13 @@ export default function CustomLogin() {
             <button
               type="button"
               onClick={handleSocialSignIn}
-              disabled={!!loadingProvider}
+              disabled={!!loadingProvider || status === "loading"}
               className="w-full h-12 rounded-2xl bg-white border border-[#E5E7EB] shadow-sm
                          hover:bg-gray-50 hover:border-gray-300
                          disabled:opacity-50 disabled:cursor-not-allowed
                          flex items-center justify-center gap-3 transition-all text-[#082830]"
             >
-              {loadingProvider === "google"
+              {loadingProvider === "google" || status === "loading"
                 ? <Loader size="sm" />
                 : <FcGoogle size={20} />}
               <span className="font-bold text-sm">Continue with Google</span>

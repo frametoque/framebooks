@@ -9,7 +9,8 @@ import PwaThemeSync from "@/components/pwa/PwaThemeSync";
 const dmMono = DM_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
-  weight: ["300", "400", "500"],
+  weight: ["400", "500"],
+  display: "swap",
 });
 
 export const viewport: Viewport = {

@@ -86,6 +86,7 @@ export default function Header() {
           <div className="hidden lg:flex items-center gap-4">
             <Link
               href={actionHref}
+              prefetch={false}
               className="px-5 py-2.5 bg-[#00E35B] hover:bg-[#00C750] text-[#041418] font-bold rounded-full transition-all hover:scale-105 shadow-sm"
             >
               {actionLabel}
@@ -96,6 +97,7 @@ export default function Header() {
           <div className="flex lg:hidden items-center gap-2">
             <Link
               href={actionHref}
+              prefetch={false}
               className="px-3.5 py-1.5 bg-[#00E35B] hover:bg-[#00C750] active:scale-95 text-[#041418] text-xs font-bold rounded-full transition-all shadow-xs"
             >
               {actionLabel}

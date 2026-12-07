@@ -49,7 +49,6 @@ import { GracePeriodBanner } from "./components/GracePeriodBanner";
 import { LimitBanner } from "./components/LimitBanner";
 import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { NotificationBell } from "@/components/NotificationBell";
-import SmoothScroll from "@/components/landing/SmoothScroll";
 import { MaintenanceScreen } from "@/components/MaintenanceScreen";
 
 
@@ -96,12 +95,10 @@ const labelVariants: Variants = {
 
 export default function DashboardLayout({ children }) {
   return (
-    <SmoothScroll allowNestedScroll stopInertiaOnNavigate>
-      <AppLockProvider>
-        <LayoutContent>{children}</LayoutContent>
-        <UpgradeModal />
-      </AppLockProvider>
-    </SmoothScroll>
+    <AppLockProvider>
+      <LayoutContent>{children}</LayoutContent>
+      <UpgradeModal />
+    </AppLockProvider>
   );
 }
 

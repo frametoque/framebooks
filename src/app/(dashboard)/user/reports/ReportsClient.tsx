@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { Loader } from "@/components/ui/Loader";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Percent, Link as LinkIcon, Calculator, Building2, User, Info } from "lucide-react";
 import { formatCurrencyLKR } from "@/components/Formatters";
 import { MdTrendingUp, MdTrendingDown, MdAttachMoney, MdDownload, MdInsertDriveFile, MdCalendarToday, MdGroup, MdMenuBook, MdSearch, MdCallMade, MdCallReceived, MdShowChart, MdCreditCard } from "react-icons/md";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from "recharts";
 import { getReports, getClients } from "../actions/actions";
 import AnimatedNumber from "../components/AnimatedNumber";
 import AutoFitStatNumber from "../components/AutoFitStatNumber";
@@ -17,7 +17,16 @@ import { PlanType } from "@/lib/plans";
 import { getTenantPlan } from "../actions/plan";
 import { UpgradeOverlay } from "../components/UpgradeOverlay";
 import { useAccentTheme } from "@/lib/theme/useAccentTheme";
-import FinancialOverviewDashboard from "./FinancialOverviewDashboard";
+
+const FinancialOverviewDashboard = dynamic(
+  () => import("./FinancialOverviewDashboard"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[420px] w-full bg-card border border-border rounded-3xl animate-pulse" />
+    ),
+  }
+);
 
 export type ReportTab = "overview" | "profit_loss" | "trial_balance" | "general_ledger" | "account_ledger" | "cash_flow" | "balance_sheet" | "tax_summary";
 
