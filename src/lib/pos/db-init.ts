@@ -10,6 +10,27 @@ export async function ensurePosSchema() {
 
   posInitPromise = (async () => {
     try {
+      // Fast 1-query check: skip all DDL/backfill statements once schema is already initialized
+      const probe = await sql`
+        SELECT
+          to_regclass('public.pos_promotions') IS NOT NULL AS has_promos,
+          to_regclass('public.pos_counters') IS NOT NULL AS has_counters,
+          to_regclass('public.system_addons') IS NOT NULL AS has_sys_addons,
+          EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'pos_promotions' AND column_name = 'requires_manager_approval'
+          ) AS has_promo_col,
+          EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'pos_manager_code'
+          ) AS has_user_col
+      `;
+      const p = probe[0];
+      if (p?.has_promos && p?.has_counters && p?.has_sys_addons && p?.has_promo_col && p?.has_user_col) {
+        isInitialized = true;
+        return;
+      }
+
     // 1. Add-on Entitlement Table
     await sql`
       CREATE TABLE IF NOT EXISTS tenant_addons (

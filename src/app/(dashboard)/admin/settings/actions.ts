@@ -4,7 +4,7 @@
 import sql from "@/lib/db";
 import { requireAdmin, logAdminAction } from "@/app/(dashboard)/admin/_lib/auth";
 import { setCachedMaintenanceState } from "@/lib/maintenance";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import {
   ensureAdminAllowedEmailsTable,
   listApprovedAdminEmails,
@@ -73,6 +73,7 @@ export async function savePlatformSettings(newSettings: Record<string, any>) {
       : undefined,
   });
 
+  revalidateTag("maintenance-state", { expire: 0 });
   revalidatePath("/admin/settings");
   return { success: true };
 }

@@ -1,6 +1,8 @@
 "use client";
 
 import { generateBarcodeSvg } from "./barcode-generator.ts";
+import { printHtmlViaHiddenIframe } from "./print-html.ts";
+export { printHtmlViaHiddenIframe };
 
 export interface PosOrderReceiptData {
   order_number?: string;
@@ -192,73 +194,6 @@ export function buildPosReceiptHtml({
       </body>
     </html>
   `;
-}
-
-/**
- * Prints HTML content silently in the current tab via a hidden iframe.
- * Prevents opening new browser tabs or windows, eliminating popup blocker issues
- * and preventing customer-facing screens or secondary displays from exiting fullscreen.
- */
-export function printHtmlViaHiddenIframe(htmlContent: string): void {
-  if (typeof window === "undefined" || typeof document === "undefined") return;
-
-  // Remove any previous print frame to avoid stale document states
-  const oldFrame = document.getElementById("__pos_silent_print_frame");
-  if (oldFrame) {
-    oldFrame.remove();
-  }
-
-  const iframe = document.createElement("iframe");
-  iframe.id = "__pos_silent_print_frame";
-  iframe.setAttribute("aria-hidden", "true");
-  iframe.setAttribute("tabindex", "-1");
-  // Non-zero dimensions ensure Chrome, Safari and Firefox layout the document for printing,
-  // while keeping it completely invisible and offscreen without opening any new tab.
-  iframe.style.position = "fixed";
-  iframe.style.right = "0";
-  iframe.style.bottom = "0";
-  iframe.style.width = "300px";
-  iframe.style.height = "300px";
-  iframe.style.border = "0";
-  iframe.style.opacity = "0";
-  iframe.style.pointerEvents = "none";
-  iframe.style.zIndex = "-9999";
-
-  let printed = false;
-  const triggerPrint = () => {
-    if (printed) return;
-    printed = true;
-    try {
-      const win = iframe.contentWindow;
-      if (win) {
-        win.onafterprint = () => {
-          try {
-            if (iframe.parentNode) iframe.remove();
-          } catch {}
-        };
-        win.print();
-        // Fallback cleanup if onafterprint does not fire
-        setTimeout(() => {
-          try {
-            if (iframe.parentNode) iframe.remove();
-          } catch {}
-        }, 30000);
-      }
-    } catch (e) {
-      console.error("POS print error:", e);
-    }
-  };
-
-  iframe.onload = () => {
-    // Brief delay to allow thermal receipt CSS and SVG barcodes to paint
-    setTimeout(triggerPrint, 150);
-  };
-
-  iframe.srcdoc = htmlContent;
-  document.body.appendChild(iframe);
-
-  // Safety fallback in case iframe onload does not fire in certain webview environments
-  setTimeout(triggerPrint, 500);
 }
 
 /**

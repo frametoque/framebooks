@@ -3,7 +3,7 @@
 import React, { useEffect, useCallback } from "react";
 import { Printer, X, CheckCircle2, RotateCcw, Palette } from "lucide-react";
 import { generateBarcodeSvg } from "@/lib/pos/barcode-generator";
-import { printHtmlViaHiddenIframe } from "@/lib/pos/receipt-printer";
+import { printHtmlViaHiddenIframe } from "@/lib/pos/print-html";
 
 interface ReceiptModalProps {
   isOpen: boolean;

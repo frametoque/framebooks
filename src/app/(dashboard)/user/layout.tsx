@@ -7,7 +7,7 @@ import { AnimatedClock } from "./components/AnimatedClock";
 import { usePathname, useRouter } from "next/navigation";
 import { useSession, signOut } from 'next-auth/react';
 import { leaveTeam } from "./actions/tenants";
-import { getClientTenantInfo } from "@/lib/tenant/clientTenantInfo";
+import { getDashboardBootstrap } from "@/lib/tenant/clientBootstrap";
 import { 
   generateTenantThemeCss, 
   DEFAULT_ACCENT_HEX, 
@@ -49,8 +49,6 @@ import { GracePeriodBanner } from "./components/GracePeriodBanner";
 import { LimitBanner } from "./components/LimitBanner";
 import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { NotificationBell } from "@/components/NotificationBell";
-import { getAllLimits } from "./actions/actions";
-import SmoothScroll from "@/components/landing/SmoothScroll";
 import { MaintenanceScreen } from "@/components/MaintenanceScreen";
 
 
@@ -97,12 +95,10 @@ const labelVariants: Variants = {
 
 export default function DashboardLayout({ children }) {
   return (
-    <SmoothScroll allowNestedScroll stopInertiaOnNavigate>
-      <AppLockProvider>
-        <LayoutContent>{children}</LayoutContent>
-        <UpgradeModal />
-      </AppLockProvider>
-    </SmoothScroll>
+    <AppLockProvider>
+      <LayoutContent>{children}</LayoutContent>
+      <UpgradeModal />
+    </AppLockProvider>
   );
 }
 
@@ -201,21 +197,31 @@ function LayoutContent({ children }) {
     document.documentElement.style.setProperty("--accent", resolveHeroAccentHex(cleanHex));
   }, []);
 
+  const [maintenance, setMaintenance] = useState<{ active: boolean; message: string; allowed: boolean } | null>(null);
+
   useEffect(() => {
-    getClientTenantInfo().then(info => {
-      if (!info) return;
-      const activeColor = resolvePaletteId(info.accent_color) || DEFAULT_ACCENT_HEX;
-      setTenantInfo({
-        ...info,
-        accent_color: activeColor,
-      });
-      try {
-        document.cookie = `fb_accent_color=${encodeURIComponent(activeColor)}; path=/; max-age=31536000; SameSite=Lax`;
-        localStorage.setItem("framebooks_accent_color", activeColor);
-      } catch {}
-      applyClientAccent(activeColor);
+    getDashboardBootstrap().then((boot) => {
+      if (!boot) return;
+      if (boot.tenantInfo) {
+        const info = boot.tenantInfo;
+        const activeColor = resolvePaletteId(info.accent_color) || DEFAULT_ACCENT_HEX;
+        setTenantInfo({
+          ...info,
+          accent_color: activeColor,
+        });
+        try {
+          document.cookie = `fb_accent_color=${encodeURIComponent(activeColor)}; path=/; max-age=31536000; SameSite=Lax`;
+          localStorage.setItem("framebooks_accent_color", activeColor);
+        } catch {}
+        applyClientAccent(activeColor);
+      }
+      if (Array.isArray(boot.exceededLimits)) {
+        setExceededLimits(boot.exceededLimits);
+      }
+      if (boot.maintenance) {
+        setMaintenance(boot.maintenance);
+      }
     });
-    getAllLimits().then(limits => setExceededLimits(limits));
   }, [applyClientAccent]);
 
   // Synchronize workspace accent color dynamically across client navigations
@@ -277,25 +283,7 @@ function LayoutContent({ children }) {
   const showOwnerWarning = tenantInfo.plan !== 'Loading...' && tenantInfo.plan !== 'Pro Plus' && (tenantInfo.userRole === 'owner' || tenantInfo.userRole === 'Super Admin') && (tenantInfo.teamMembersCount || 0) > 1;
   const isMainDashboard = pathname === "/user/dashboard" || pathname === "/user" || pathname === "/dashboard";
 
-  // --- Maintenance mode (optimized: visibility-aware on tab switch, zero background timer) ---
-  const [maintenance, setMaintenance] = useState<{ active: boolean; message: string; allowed: boolean } | null>(null);
-  useEffect(() => {
-    const check = () => {
-      if (typeof document !== "undefined" && document.hidden) return;
-      fetch("/api/maintenance-status")
-        .then((r) => r.json())
-        .then(setMaintenance)
-        .catch(() => {});
-    };
-    check();
-    const handleVisibility = () => {
-      if (!document.hidden) check();
-    };
-    document.addEventListener("visibilitychange", handleVisibility);
-    return () => {
-      document.removeEventListener("visibilitychange", handleVisibility);
-    };
-  }, []);
+  // Maintenance state is delivered via getDashboardBootstrap() above (zero visibilitychange polling)
 
   const showMaintenanceScreen = maintenance?.active && !maintenance?.allowed;
 

@@ -21,8 +21,12 @@ import type { PosSearchMatchMode, PosSearchSortBy } from "@/lib/pos/search";
 import { HighlightedText } from "@/components/pos/SearchHighlight";
 import AnimatedNumber from "../components/AnimatedNumber";
 import CategoryPicker from "../components/CategoryPicker";
+import dynamic from "next/dynamic";
 import { BarcodeLabelPrinter } from "@/components/pos/BarcodeLabelPrinter";
-import { CameraScannerModal } from "@/components/pos/CameraScannerModal";
+const CameraScannerModal = dynamic(
+  () => import("@/components/pos/CameraScannerModal").then((m) => m.CameraScannerModal),
+  { ssr: false }
+);
 import { useHardwareBarcodeScanner } from "@/components/pos/useHardwareBarcodeScanner";
 
 export default function StockPage() {

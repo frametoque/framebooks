@@ -63,11 +63,18 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
         setHighSecurityMode(savedHsm === "true");
       }
 
-      // Check if user has passkeys
+      // Check if user has passkeys (reuses consolidated dashboard bootstrap request)
       try {
-        const checkRes = await fetch("/api/auth/passkey/2fa/check");
-        const data = await checkRes.json();
-        if (data.hasPasskeys) {
+        const { getDashboardBootstrap } = await import("@/lib/tenant/clientBootstrap");
+        const boot = await getDashboardBootstrap();
+        const hasPasskeys =
+          boot !== null
+            ? Boolean(boot.hasPasskeys)
+            : await fetch("/api/auth/passkey/2fa/check")
+                .then((r) => r.json())
+                .then((d) => Boolean(d.hasPasskeys))
+                .catch(() => false);
+        if (hasPasskeys) {
           setHasAppLock(true);
           
           // Check previous session state

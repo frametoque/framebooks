@@ -5,7 +5,7 @@ import { Printer, X, Tag, Plus, Minus } from "lucide-react";
 import { generateBarcodeSvg } from "@/lib/pos/barcode-generator";
 import { StockItem } from "@/lib/pos/stock-service";
 import { getTenantInfo } from "@/app/(dashboard)/user/actions/tenants";
-import { printHtmlViaHiddenIframe } from "@/lib/pos/receipt-printer";
+import { printHtmlViaHiddenIframe } from "@/lib/pos/print-html";
 
 interface BarcodeLabelPrinterProps {
   product: StockItem | null;

@@ -1,22 +1,21 @@
-import {
-  S3Client,
-  PutObjectCommand,
-  DeleteObjectCommand,
-  ListObjectsV2Command,
-} from "@aws-sdk/client-s3";
+import crypto from "crypto";
 
-// Cache S3Client instance across invocations
-let s3ClientInstance: S3Client | null = null;
+interface R2Config {
+  endpoint: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  bucket: string;
+  publicBase: string;
+}
 
-export function getR2Client(): S3Client {
-  if (s3ClientInstance) return s3ClientInstance;
-
+function getR2Config(): R2Config {
   const accountId = process.env.R2_ACCOUNT_ID;
   const accessKeyId = process.env.R2_ACCESS_KEY_ID;
   const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
-  const endpoint =
+  const endpoint = (
     process.env.R2_S3_API ||
-    (accountId ? `https://${accountId}.r2.cloudflarestorage.com` : undefined);
+    (accountId ? `https://${accountId}.r2.cloudflarestorage.com` : "")
+  ).replace(/\/$/, "");
 
   if (!accessKeyId || !secretAccessKey || !endpoint) {
     throw new Error(
@@ -24,16 +23,13 @@ export function getR2Client(): S3Client {
     );
   }
 
-  s3ClientInstance = new S3Client({
-    region: "auto",
+  return {
     endpoint,
-    credentials: {
-      accessKeyId,
-      secretAccessKey,
-    },
-  });
-
-  return s3ClientInstance;
+    accessKeyId,
+    secretAccessKey,
+    bucket: getR2BucketName(),
+    publicBase: getR2PublicUrl(),
+  };
 }
 
 export function getR2BucketName(): string {
@@ -50,6 +46,122 @@ export function getR2PublicUrl(): string {
     throw new Error("Missing R2_PUBLIC_URL environment variable.");
   }
   return url.replace(/\/$/, "");
+}
+
+function encodeRfc3986(str: string): string {
+  return encodeURIComponent(str).replace(
+    /[!'()*]/g,
+    (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase()
+  );
+}
+
+function sha256Hex(data: Buffer | Uint8Array | string): string {
+  return crypto.createHash("sha256").update(data).digest("hex");
+}
+
+function hmacSha256(key: Buffer | string, data: string): Buffer {
+  return crypto.createHmac("sha256", key).update(data, "utf8").digest();
+}
+
+const EMPTY_SHA256 =
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+/**
+ * Issues an AWS SigV4-signed HTTP request to Cloudflare R2's S3-compatible API
+ * without bundling @aws-sdk/client-s3 or @smithy/* into serverless functions.
+ */
+async function signedR2Request({
+  method,
+  config,
+  key,
+  query,
+  body,
+  contentType,
+}: {
+  method: "GET" | "PUT" | "DELETE";
+  config: R2Config;
+  key?: string;
+  query?: Record<string, string>;
+  body?: Buffer | Uint8Array;
+  contentType?: string;
+}): Promise<Response> {
+  const baseUrl = new URL(config.endpoint);
+  const encodedKey = key
+    ? key
+        .split("/")
+        .filter((s) => s.length > 0)
+        .map(encodeRfc3986)
+        .join("/")
+    : "";
+  const basePath = baseUrl.pathname.replace(/\/$/, "");
+  const canonicalUri = `${basePath}/${encodeRfc3986(config.bucket)}${encodedKey ? `/${encodedKey}` : ""}`;
+
+  const canonicalQuery = query
+    ? Object.keys(query)
+        .sort()
+        .map((k) => `${encodeRfc3986(k)}=${encodeRfc3986(query[k])}`)
+        .join("&")
+    : "";
+
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const region = "auto";
+  const service = "s3";
+
+  const payloadHash = body ? sha256Hex(body) : EMPTY_SHA256;
+  const host = baseUrl.host;
+
+  const canonicalHeaders =
+    `host:${host}\n` +
+    `x-amz-content-sha256:${payloadHash}\n` +
+    `x-amz-date:${amzDate}\n`;
+  const signedHeaders = "host;x-amz-content-sha256;x-amz-date";
+
+  const canonicalRequest = [
+    method,
+    canonicalUri,
+    canonicalQuery,
+    canonicalHeaders,
+    signedHeaders,
+    payloadHash,
+  ].join("\n");
+
+  const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
+  const stringToSign = [
+    "AWS4-HMAC-SHA256",
+    amzDate,
+    credentialScope,
+    sha256Hex(canonicalRequest),
+  ].join("\n");
+
+  const kDate = hmacSha256(`AWS4${config.secretAccessKey}`, dateStamp);
+  const kRegion = hmacSha256(kDate, region);
+  const kService = hmacSha256(kRegion, service);
+  const kSigning = hmacSha256(kService, "aws4_request");
+  const signature = crypto
+    .createHmac("sha256", kSigning)
+    .update(stringToSign, "utf8")
+    .digest("hex");
+
+  const authorization = `AWS4-HMAC-SHA256 Credential=${config.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+  const requestUrl = `${baseUrl.origin}${canonicalUri}${canonicalQuery ? `?${canonicalQuery}` : ""}`;
+  const headers: Record<string, string> = {
+    "x-amz-content-sha256": payloadHash,
+    "x-amz-date": amzDate,
+    Authorization: authorization,
+  };
+  if (contentType) {
+    headers["Content-Type"] = contentType;
+  }
+
+  return fetch(requestUrl, {
+    method,
+    headers,
+    body: body ? (Buffer.from(body) as unknown as BodyInit) : undefined,
+    signal: AbortSignal.timeout(15000),
+  });
 }
 
 export type StorageFolder =
@@ -84,15 +196,12 @@ export async function uploadToR2({
   contentType,
   customKey,
 }: UploadOptions): Promise<UploadResult> {
-  const client = getR2Client();
-  const bucket = getR2BucketName();
-  const publicBase = getR2PublicUrl();
+  const config = getR2Config();
 
   let body: Buffer | Uint8Array;
   let resolvedContentType = contentType;
 
   if (file instanceof File || file instanceof Blob) {
-    // Universal file size limit (15MB)
     const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
     if (file.size > MAX_UPLOAD_BYTES) {
       throw new Error("File exceeds maximum upload size of 15MB");
@@ -160,17 +269,21 @@ export async function uploadToR2({
     }
   }
 
-  await client.send(
-    new PutObjectCommand({
-      Bucket: bucket,
-      Key: key,
-      Body: body,
-      ContentType: resolvedContentType,
-    })
-  );
+  const res = await signedR2Request({
+    method: "PUT",
+    config,
+    key,
+    body,
+    contentType: resolvedContentType,
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`R2 upload failed (${res.status}): ${errText || res.statusText}`);
+  }
 
   return {
-    url: `${publicBase}/${key}`,
+    url: `${config.publicBase}/${key}`,
     key,
   };
 }
@@ -182,16 +295,13 @@ export async function deleteFromR2(urlOrKey: string): Promise<boolean> {
   if (!urlOrKey) return false;
 
   try {
-    const client = getR2Client();
-    const bucket = getR2BucketName();
+    const config = getR2Config();
     let key = urlOrKey;
 
     if (urlOrKey.startsWith("http://") || urlOrKey.startsWith("https://")) {
-      const publicBase = getR2PublicUrl();
-      if (urlOrKey.startsWith(publicBase)) {
-        key = urlOrKey.slice(publicBase.length).replace(/^\/+/, "");
+      if (urlOrKey.startsWith(config.publicBase)) {
+        key = urlOrKey.slice(config.publicBase.length).replace(/^\/+/, "");
       } else {
-        // Extract pathname from generic URL
         try {
           const parsed = new URL(urlOrKey);
           key = parsed.pathname.replace(/^\/+/, "");
@@ -204,12 +314,16 @@ export async function deleteFromR2(urlOrKey: string): Promise<boolean> {
     key = key.replace(/^\/+/, "");
     if (!key) return false;
 
-    await client.send(
-      new DeleteObjectCommand({
-        Bucket: bucket,
-        Key: key,
-      })
-    );
+    const res = await signedR2Request({
+      method: "DELETE",
+      config,
+      key,
+    });
+
+    if (!res.ok && res.status !== 404) {
+      console.warn("Failed to delete object from R2:", urlOrKey, res.status);
+      return false;
+    }
 
     return true;
   } catch (err) {
@@ -223,15 +337,16 @@ export async function deleteFromR2(urlOrKey: string): Promise<boolean> {
  */
 export async function checkR2Health(): Promise<boolean> {
   try {
-    const client = getR2Client();
-    const bucket = getR2BucketName();
-    await client.send(
-      new ListObjectsV2Command({
-        Bucket: bucket,
-        MaxKeys: 1,
-      })
-    );
-    return true;
+    const config = getR2Config();
+    const res = await signedR2Request({
+      method: "GET",
+      config,
+      query: {
+        "list-type": "2",
+        "max-keys": "1",
+      },
+    });
+    return res.ok;
   } catch (err) {
     console.error("R2 health check failed:", err);
     return false;

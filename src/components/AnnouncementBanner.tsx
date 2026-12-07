@@ -59,8 +59,15 @@ async function fetchUserAnnouncements(): Promise<AnnouncementData[]> {
     return fetchPromise;
   }
 
-  fetchPromise = fetch("/api/announcements")
-    .then((res) => (res.ok ? res.json() : null))
+  fetchPromise = import("@/lib/tenant/clientBootstrap")
+    .then(({ getDashboardBootstrap }) => getDashboardBootstrap())
+    .then(async (boot) => {
+      if (boot && Array.isArray(boot.announcements)) {
+        return { announcements: boot.announcements };
+      }
+      const res = await fetch("/api/announcements");
+      return res.ok ? res.json() : null;
+    })
     .then((data) => {
       const list = Array.isArray(data?.announcements) ? data.announcements : [];
       cachedAnnouncements = list;
@@ -124,6 +131,10 @@ export function AnnouncementBanner({ initialAnnouncements }: AnnouncementBannerP
         // Rollback on failure
         setAnnouncements((prev) => [toDismiss, ...prev]);
         cachedAnnouncements = announcements;
+      } else {
+        import("@/lib/tenant/clientBootstrap")
+          .then(({ invalidateDashboardBootstrap }) => invalidateDashboardBootstrap())
+          .catch(() => {});
       }
     } catch {
       setAnnouncements((prev) => [toDismiss, ...prev]);

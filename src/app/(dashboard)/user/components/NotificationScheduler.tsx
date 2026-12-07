@@ -35,11 +35,14 @@ export function NotificationScheduler() {
       checkAndTriggerReminders();
     };
 
-    // 3. Check for newly logged recurring expenses once per active session
+    // 3. Check for newly logged recurring expenses once per browser session (30m cooldown)
     const runScheduledExpenseCheck = async () => {
       if (processedRef.current) return;
       processedRef.current = true;
       try {
+        const lastRun = Number(sessionStorage.getItem("fb_recurring_checked_at") || "0");
+        if (lastRun && Date.now() - lastRun < 30 * 60 * 1000) return;
+        sessionStorage.setItem("fb_recurring_checked_at", String(Date.now()));
         const logged = await checkAndProcessRecurringExpenses();
         if (logged && logged.length > 0) {
           notifyScheduledExpenses(logged);
@@ -49,8 +52,13 @@ export function NotificationScheduler() {
       }
     };
 
-    // 4. Check for newly published broadcast push notifications from admin
+    // 4. Check for newly published broadcast push notifications from admin (with 10m cooldown)
     const runAdminPushCheck = () => {
+      try {
+        const lastPushCheck = Number(sessionStorage.getItem("fb_push_checked_at") || "0");
+        if (lastPushCheck && Date.now() - lastPushCheck < 10 * 60 * 1000) return;
+        sessionStorage.setItem("fb_push_checked_at", String(Date.now()));
+      } catch {}
       checkAndTriggerAdminPushNotifications().catch(() => {});
     };
 
@@ -59,11 +67,10 @@ export function NotificationScheduler() {
     runScheduledExpenseCheck();
     runAdminPushCheck();
 
-    // Re-check when user switches back to the active tab (zero continuous timer)
+    // Local reminder check only on tab visibility change (zero server requests on tab switch)
     const handleVisibility = () => {
       if (!document.hidden) {
         runReminderCheck();
-        runAdminPushCheck();
       }
     };
     document.addEventListener("visibilitychange", handleVisibility);

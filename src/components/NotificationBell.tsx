@@ -22,12 +22,18 @@ export function NotificationBell() {
   const [loading, setLoading] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  const fetchNotifications = async () => {
+  const lastFetchedAtRef = useRef<number>(0);
+
+  const fetchNotifications = async (force = false) => {
     if (typeof document !== "undefined" && document.hidden) return;
+    if (!force && lastFetchedAtRef.current > 0 && Date.now() - lastFetchedAtRef.current < 120_000) {
+      return;
+    }
     try {
       setLoading(true);
       const res = await getUserNotifications();
       setItems(res || []);
+      lastFetchedAtRef.current = Date.now();
     } catch {
       // Ignore network errors on background poll
     } finally {
@@ -36,14 +42,17 @@ export function NotificationBell() {
   };
 
   useEffect(() => {
-    fetchNotifications();
-    const handleVisibility = () => {
-      if (!document.hidden) fetchNotifications();
-    };
-    document.addEventListener("visibilitychange", handleVisibility);
-    return () => {
-      document.removeEventListener("visibilitychange", handleVisibility);
-    };
+    import("@/lib/tenant/clientBootstrap")
+      .then(({ getDashboardBootstrap }) => getDashboardBootstrap())
+      .then((boot) => {
+        if (boot && Array.isArray(boot.notifications)) {
+          setItems(boot.notifications);
+          lastFetchedAtRef.current = Date.now();
+        } else {
+          void fetchNotifications(true);
+        }
+      })
+      .catch(() => void fetchNotifications(true));
   }, []);
 
   // Close popover on outside click
@@ -66,6 +75,9 @@ export function NotificationBell() {
       prev.map((item) => (item.id === id ? { ...item, is_read: true } : item))
     );
     await dismissAnnouncement(id);
+    import("@/lib/tenant/clientBootstrap")
+      .then(({ invalidateDashboardBootstrap }) => invalidateDashboardBootstrap())
+      .catch(() => {});
   };
 
   const getTypeIcon = (type: string) => {

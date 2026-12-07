@@ -90,6 +90,7 @@ export async function uploadReceipt(formData: FormData, type: 'income' | 'expens
 }
 
 import { revalidatePath, revalidateTag } from 'next/cache';
+import { withDevTiming } from '@/lib/perf';
 
 export async function getDashboardData(startDate?: string, endDate?: string) {
   const currentYear = new Date().getFullYear();
@@ -103,7 +104,7 @@ export async function getDashboardData(startDate?: string, endDate?: string) {
     return { _redirectTo: "/pos" } as any;
   }
 
-  return await _getDashboardData(tenantId, start, end);
+  return await withDevTiming("getDashboardData", () => _getDashboardData(tenantId, start, end));
 }
 
 async function _getDashboardData(tenantId: string, start: string, end: string) {
@@ -1009,6 +1010,8 @@ async function ensureScheduledExpensesTable() {
   if (scheduledExpensesTableChecked) return;
   scheduledExpensesTableChecked = true;
   try {
+    const probe = await sql`SELECT to_regclass('public.scheduled_expenses') IS NOT NULL AS exists`;
+    if (probe[0]?.exists) return;
     await sql`
       CREATE TABLE IF NOT EXISTS scheduled_expenses (
         id SERIAL PRIMARY KEY,
@@ -1254,15 +1257,28 @@ export async function getInvoices() {
   const [totalIssuedCount, rows, nonAdvancePaymentsRows] = await Promise.all([
     sql`SELECT COUNT(*) as count FROM invoices WHERE tenant_id = ${tenantId}`,
     sql`
+      WITH client_by_id AS (
+        SELECT id::text AS id_text, full_name
+        FROM clients
+        WHERE tenant_id = ${tenantId}
+      ),
+      client_by_email AS (
+        SELECT DISTINCT ON (LOWER(email)) LOWER(email) AS lower_email, full_name
+        FROM clients
+        WHERE tenant_id = ${tenantId} AND email IS NOT NULL AND email != ''
+        ORDER BY LOWER(email), id ASC
+      )
       SELECT 
         i.invoice_id as id, 
         i.user_email as client_email, 
-        COALESCE((SELECT full_name FROM clients c WHERE (c.id = i.client_id OR c.id::text = i.client_id::text OR (i.user_email IS NOT NULL AND LOWER(c.email) = LOWER(i.user_email))) AND c.tenant_id = ${tenantId} LIMIT 1), i.user_email, 'Client') as client_name, 
+        COALESCE(c_id.full_name, c_em.full_name, i.user_email, 'Client') as client_name, 
         i.project_name as service, i.subtotal, i.total, i.discount, i.advance, i.tax_rate, i.total_due, i.date as due_date, i.payment_status as status, i.legal_name, i.created_at, i.bank_account_id, i.category,
         po.id as pos_order_id,
         po.order_number as pos_order_number
       FROM invoices i
       LEFT JOIN pos_orders po ON po.invoice_id = i.invoice_id AND po.tenant_id = ${tenantId}
+      LEFT JOIN client_by_id c_id ON i.client_id IS NOT NULL AND c_id.id_text = i.client_id::text
+      LEFT JOIN client_by_email c_em ON c_id.id_text IS NULL AND i.user_email IS NOT NULL AND c_em.lower_email = LOWER(i.user_email)
       WHERE i.tenant_id = ${tenantId}
       ORDER BY i.date DESC, i.created_at DESC
     `,
@@ -1682,12 +1698,34 @@ export async function getInvoiceByIdAdmin(invoiceId: string) {
 export async function getClients() {
   const tenantId = await getTenantId();
 
-  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS phone_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS address_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS billing_address_enc TEXT`.catch(() => {});
-  await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS tax_id_enc TEXT`.catch(() => {});
-
   const rows = await sql`
+    WITH tenant_invoices AS (
+      SELECT i.ctid AS row_tid, i.client_id, LOWER(i.user_email) AS lower_email
+      FROM invoices i
+      WHERE i.tenant_id = ${tenantId}
+    ),
+    inv_pairs AS (
+      SELECT c.id AS cid, i.row_tid
+      FROM clients c
+      JOIN tenant_invoices i ON i.client_id = c.id
+      WHERE c.tenant_id = ${tenantId}
+      UNION
+      SELECT c.id AS cid, i.row_tid
+      FROM clients c
+      JOIN tenant_invoices i ON c.email IS NOT NULL AND i.lower_email = LOWER(c.email)
+      WHERE c.tenant_id = ${tenantId}
+    ),
+    inv_counts AS (
+      SELECT cid, COUNT(*) AS inv_count
+      FROM inv_pairs
+      GROUP BY cid
+    ),
+    inc_stats AS (
+      SELECT client_id, COALESCE(SUM(amount), 0) AS revenue, COUNT(*) AS income_count
+      FROM incomes
+      WHERE tenant_id = ${tenantId} AND client_id IS NOT NULL
+      GROUP BY client_id
+    )
     SELECT c.id,
            c.full_name as name,
            c.email,
@@ -1702,11 +1740,13 @@ export async function getClients() {
            c.tax_id,
            c.tax_id_enc,
            c.legal_name,
-           (SELECT COUNT(*) FROM invoices i WHERE (i.client_id = c.id OR (c.email IS NOT NULL AND LOWER(i.user_email) = LOWER(c.email))) AND i.tenant_id = ${tenantId}) as invoices,
-           COALESCE((SELECT SUM(amount) FROM incomes inc WHERE inc.client_id = c.id AND inc.tenant_id = ${tenantId}), 0) as revenue,
-           (SELECT COUNT(*) FROM incomes inc WHERE inc.client_id = c.id AND inc.tenant_id = ${tenantId}) as income_count,
-           (SELECT COUNT(*) FROM invoices i WHERE (i.client_id = c.id OR (c.email IS NOT NULL AND LOWER(i.user_email) = LOWER(c.email))) AND i.tenant_id = ${tenantId}) as project_count
+           COALESCE(inv.inv_count, 0) as invoices,
+           COALESCE(inc.revenue, 0) as revenue,
+           COALESCE(inc.income_count, 0) as income_count,
+           COALESCE(inv.inv_count, 0) as project_count
     FROM clients c
+    LEFT JOIN inv_counts inv ON inv.cid = c.id
+    LEFT JOIN inc_stats inc ON inc.client_id = c.id
     WHERE c.tenant_id = ${tenantId}
     ORDER BY c.id DESC
   `;
@@ -2561,6 +2601,10 @@ export async function refundInvoiceAction(invoiceId: string, reason: string = 'R
 
 // -- REPORTS --
 export async function getReports(startDate?: string, endDate?: string) {
+  return withDevTiming("getReports", () => _getReports(startDate, endDate));
+}
+
+async function _getReports(startDate?: string, endDate?: string) {
   const start = startDate || '1970-01-01';
   const end = endDate || '2099-12-31';
   const tenantId = await getTenantId();
@@ -2569,9 +2613,10 @@ export async function getReports(startDate?: string, endDate?: string) {
     sql`SELECT SUM(amount) as total FROM incomes WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp`,
     sql`SELECT SUM(amount) as total FROM expenses WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp`,
     sql`
-      SELECT category, amount
+      SELECT COALESCE(NULLIF(TRIM(category), ''), 'Other') as category, SUM(amount) as amount
       FROM incomes
       WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp
+      GROUP BY COALESCE(NULLIF(TRIM(category), ''), 'Other')
     `,
     sql`
       SELECT 

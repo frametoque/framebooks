@@ -6,7 +6,6 @@ import { useEffect, useState, useMemo } from "react";
 import { Edit2, Loader2, CheckCircle2, FolderOpen, Printer } from "lucide-react";
 import { MdAccountBalanceWallet, MdTrendingUp, MdAdd, MdDelete, MdRemoveRedEye, MdClose, MdDownload } from "react-icons/md";
 import Link from "next/link";
-import { downloadInvoiceWithLayout, printInvoiceWithLayout, printPdfBlob } from "@/lib/invoice-layout/export-pdf";
 import { computeQuotationPdfAmounts } from "@/lib/invoice-layout/currency";
 import { useRouter } from "next/navigation";
 import { 
@@ -76,6 +75,7 @@ export default function QuotationsPage() {
       const qNum = q.quotation_number || q.quotationNumber || `QT-${String(q.id).padStart(4, "0")}`;
       const amounts = computeQuotationPdfAmounts(q);
       if (layoutDef) {
+        const { downloadInvoiceWithLayout } = await import("@/lib/invoice-layout/export-pdf");
         await downloadInvoiceWithLayout({
           invoice: {
             ...q,
@@ -204,6 +204,7 @@ export default function QuotationsPage() {
       const qNum = q.quotation_number || q.quotationNumber || `QT-${String(q.id).padStart(4, "0")}`;
       const amounts = computeQuotationPdfAmounts(q);
       if (layoutDef) {
+        const { printInvoiceWithLayout } = await import("@/lib/invoice-layout/export-pdf");
         await printInvoiceWithLayout({
           invoice: {
             ...q,
@@ -306,6 +307,7 @@ export default function QuotationsPage() {
       pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
       pdf.autoPrint();
       const blob = pdf.output('blob');
+      const { printPdfBlob } = await import("@/lib/invoice-layout/export-pdf");
       printPdfBlob(blob);
     } catch (err: any) {
       console.error("Direct quotation print failed:", err);
