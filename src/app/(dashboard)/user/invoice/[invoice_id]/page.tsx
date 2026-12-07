@@ -67,7 +67,6 @@ const formatMoney = (value: any, currency = "LKR") => {
     maximumFractionDigits: 2,
   })}`;
 };
-import { downloadInvoiceWithLayout, printInvoiceWithLayout } from "@/lib/invoice-layout/export-pdf";
 import { useRole } from "../../context/RoleContext";
 
 
@@ -268,6 +267,7 @@ export default function AdminInvoicePage() {
         return;
       }
 
+      const { downloadInvoiceWithLayout } = await import("@/lib/invoice-layout/export-pdf");
       await downloadInvoiceWithLayout({
         invoice,
         tenantInfo,
@@ -300,6 +300,7 @@ export default function AdminInvoicePage() {
         return;
       }
 
+      const { printInvoiceWithLayout } = await import("@/lib/invoice-layout/export-pdf");
       await printInvoiceWithLayout({
         invoice,
         tenantInfo,

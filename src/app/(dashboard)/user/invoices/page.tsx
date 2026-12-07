@@ -14,7 +14,6 @@ import { getTenantInfo } from "../actions/tenants";
 import { useAppLock } from "../components/AppLockProvider";
 import AnimatedNumber from "../components/AnimatedNumber";
 import { useConfirm } from '@/components/ui/ConfirmProvider';
-import { downloadInvoiceWithLayout, printInvoiceWithLayout } from "@/lib/invoice-layout/export-pdf";
 import Image from "next/image";
 
 const filters = ["All", "Fully Paid", "Partially Paid", "On Review", "Overdue", "Advance-Paid", "Unpaid", "Cancelled", "Refunded"];
@@ -332,6 +331,7 @@ function InvoicesPageContent() {
         return;
       }
 
+      const { downloadInvoiceWithLayout } = await import("@/lib/invoice-layout/export-pdf");
       await downloadInvoiceWithLayout({
         invoice: inv,
         tenantInfo: tInfo,
@@ -379,6 +379,7 @@ function InvoicesPageContent() {
         return;
       }
 
+      const { printInvoiceWithLayout } = await import("@/lib/invoice-layout/export-pdf");
       await printInvoiceWithLayout({
         invoice: inv,
         tenantInfo: tInfo,

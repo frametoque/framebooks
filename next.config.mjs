@@ -29,6 +29,11 @@ const nextConfig = {
       './tsconfig.tsbuildinfo',
       './.git/**/*',
       './coverage/**/*',
+      './node_modules/next/dist/docs/**/*',
+      './public/images/**/*',
+      './public/og-image.png',
+      './public/favicon*',
+      './public/apple-touch-icon.png',
     ],
   },
   experimental: {

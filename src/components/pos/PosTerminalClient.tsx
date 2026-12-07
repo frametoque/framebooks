@@ -32,8 +32,12 @@ import {
   getOrCreateShiftAction 
 } from "@/app/(dashboard)/pos/actions/sales";
 import { PosPromotion, loadPosPromotionsAction } from "@/app/(dashboard)/pos/actions/promotions";
+import dynamic from "next/dynamic";
 import { useHardwareBarcodeScanner, playScanSound, playManagerBellSound, sanitizeBarcode } from "./useHardwareBarcodeScanner";
-import { CameraScannerModal } from "./CameraScannerModal";
+const CameraScannerModal = dynamic(
+  () => import("./CameraScannerModal").then((m) => m.CameraScannerModal),
+  { ssr: false }
+);
 import { ReceiptModal } from "./ReceiptModal";
 import { MdPointOfSale } from "react-icons/md";
 import { ShiftModal } from "./ShiftModal";
@@ -59,7 +63,7 @@ import {
   PosClientDisplaySlide,
   DEFAULT_CUSTOMER_DISPLAY_SLIDES,
 } from "@/lib/pos/client-display";
-import { printHtmlViaHiddenIframe } from "@/lib/pos/receipt-printer";
+import { printHtmlViaHiddenIframe } from "@/lib/pos/print-html";
 
 function PosLiveClock({ variant }: { variant: "desktop" | "mobile" | "drawer" }) {
   const [now, setNow] = useState<Date | null>(null);

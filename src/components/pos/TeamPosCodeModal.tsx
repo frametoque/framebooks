@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { X, RefreshCw, Check, Printer, Shield, KeyRound, AlertCircle, Loader2 } from "lucide-react";
 import { generateQrCodeSvg } from "@/lib/pos/barcode-generator";
 import { updateUserPosCodeAction } from "@/app/(dashboard)/pos/actions/promotions";
-import { printHtmlViaHiddenIframe } from "@/lib/pos/receipt-printer";
+import { printHtmlViaHiddenIframe } from "@/lib/pos/print-html";
 
 const AppleWalletIcon = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" className="shrink-0">
