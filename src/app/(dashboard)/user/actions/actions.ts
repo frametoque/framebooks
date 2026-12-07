@@ -90,6 +90,7 @@ export async function uploadReceipt(formData: FormData, type: 'income' | 'expens
 }
 
 import { revalidatePath, revalidateTag } from 'next/cache';
+import { withDevTiming } from '@/lib/perf';
 
 export async function getDashboardData(startDate?: string, endDate?: string) {
   const currentYear = new Date().getFullYear();
@@ -103,7 +104,7 @@ export async function getDashboardData(startDate?: string, endDate?: string) {
     return { _redirectTo: "/pos" } as any;
   }
 
-  return await _getDashboardData(tenantId, start, end);
+  return await withDevTiming("getDashboardData", () => _getDashboardData(tenantId, start, end));
 }
 
 async function _getDashboardData(tenantId: string, start: string, end: string) {
@@ -2600,6 +2601,10 @@ export async function refundInvoiceAction(invoiceId: string, reason: string = 'R
 
 // -- REPORTS --
 export async function getReports(startDate?: string, endDate?: string) {
+  return withDevTiming("getReports", () => _getReports(startDate, endDate));
+}
+
+async function _getReports(startDate?: string, endDate?: string) {
   const start = startDate || '1970-01-01';
   const end = endDate || '2099-12-31';
   const tenantId = await getTenantId();

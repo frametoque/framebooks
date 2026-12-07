@@ -4,10 +4,12 @@ import sql from "@/lib/db";
 import { getMaintenanceAccessStatus } from "@/lib/maintenance";
 import { getTenantInfo } from "@/app/(dashboard)/user/actions/tenants";
 import { getAllLimits } from "@/app/(dashboard)/user/actions/actions";
+import { createDevTimer } from "@/lib/perf";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const timer = createDevTimer("bootstrap");
   try {
     const { userId, session } = await auth();
     if (!userId && !session?.user?.email) {
@@ -87,6 +89,7 @@ export async function GET() {
 
     const activeBanners = filteredNotifications.filter((n: any) => !n.is_read);
 
+    timer.log();
     return NextResponse.json(
       {
         tenantInfo,
@@ -100,6 +103,7 @@ export async function GET() {
       {
         headers: {
           "Cache-Control": "private, no-store",
+          ...timer.header(),
         },
       }
     );
