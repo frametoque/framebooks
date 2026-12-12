@@ -498,7 +498,7 @@ export function PosSettingsModal({
                   type="text"
                   value={settings.receipt_header}
                   onChange={(e) => setSettings({ ...settings, receipt_header: e.target.value })}
-                  placeholder="e.g. 123 Galle Road, Colombo 03 • Tel: 011-2345678"
+                  placeholder="e.g. 123 Galle Road, Colombo 03 | Tel: 011-2345678"
                   className="w-full bg-black/5 dark:bg-white/5 border border-border rounded-xl px-3.5 py-2 text-foreground outline-none focus:border-brand-500"
                 />
               </div>

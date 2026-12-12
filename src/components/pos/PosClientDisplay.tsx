@@ -440,7 +440,7 @@ export function PosClientDisplay({
             </h1>
             <div className="flex items-center gap-2 text-[11px] text-white/50">
               <span>{displayState.counterName || "Counter 1"}</span>
-              <span>•</span>
+              <span>|</span>
               {displayState.isShiftOpen ? (
                 <span>Cashier: {displayState.cashierName || "Active"}</span>
               ) : (
@@ -622,9 +622,9 @@ export function PosClientDisplay({
                       <h4 className="font-bold text-sm sm:text-base text-white truncate">{item.name}</h4>
                       <div className="flex items-center gap-2 text-xs text-white/50">
                         {item.brand && <span>{item.brand}</span>}
-                        {item.brand && item.sku && <span>•</span>}
+                        {item.brand && item.sku && <span>|</span>}
                         {item.sku && <span>{item.sku}</span>}
-                        <span>•</span>
+                        <span>|</span>
                         <span>{formatLKR(item.price)} each</span>
                       </div>
                       {item.discount > 0 && (
@@ -692,7 +692,7 @@ export function PosClientDisplay({
                 </div>
                 <div className="space-y-2 max-w-sm">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-brand-400 bg-brand-500/10 border border-brand-500/20 px-2.5 py-1 rounded-full">
-                    {displayState.counterName || "Counter 1"} • Ready
+                    {displayState.counterName || "Counter 1"} | Ready
                   </span>
                   <h3 className="text-lg sm:text-xl font-black text-white tracking-tight">
                     Welcome to {displayState.tenantName}

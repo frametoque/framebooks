@@ -151,7 +151,7 @@ export function ShiftModal({ isOpen, onClose, shift, onShiftUpdated }: ShiftModa
           <div>
             <h3 className="text-base font-bold text-foreground">
               {shift
-                ? `${shift.counter_name || "Counter 1"} • Shift ${shift.shift_number || shift.id}`
+                ? `${shift.counter_name || "Counter 1"} | Shift ${shift.shift_number || shift.id}`
                 : "Open Shift on Counter"}
             </h3>
           </div>
@@ -286,7 +286,7 @@ export function ShiftModal({ isOpen, onClose, shift, onShiftUpdated }: ShiftModa
             <div className="p-3.5 rounded-2xl bg-black/5 dark:bg-white/5 border border-border flex items-center justify-between text-xs">
               <div className="flex items-center gap-2">
                 <span className="font-bold text-foreground">{shift.counter_name || "Counter 1"}</span>
-                <span className="text-muted-foreground">•</span>
+                <span className="text-muted-foreground">|</span>
                 <span className="text-emerald-500 font-semibold">Shift {shift.shift_number || shift.id} Active</span>
               </div>
               <div className="flex items-center gap-1 text-muted-foreground">

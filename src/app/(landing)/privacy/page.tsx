@@ -15,7 +15,7 @@ export default function PrivacyPolicyPage() {
             Privacy Policy<span className="text-[#00E35B]">.</span>
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 font-medium">
-            Effective Date: November 2026 • Product of Frametoque Digital Productions
+            Effective Date: November 2026 | Product of Frametoque Digital Productions
           </p>
         </div>
 

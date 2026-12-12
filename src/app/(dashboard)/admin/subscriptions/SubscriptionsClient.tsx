@@ -658,7 +658,7 @@ export function SubscriptionsClient({
                       ) : null}
                       {ownerEmail && (
                         <>
-                          <span>•</span>
+                          <span>|</span>
                           <span className="text-foreground/90 font-medium">{ownerEmail}</span>
                         </>
                       )}

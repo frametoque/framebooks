@@ -588,7 +588,7 @@ export function StockManagementModal({
                       <span>
                         {syncingWoo
                           ? wooSyncProgress && wooSyncProgress.total > 0
-                            ? `Syncing (${wooSyncProgress.current}/${wooSyncProgress.total} • ${wooSyncProgress.percent}%)...`
+                            ? `Syncing (${wooSyncProgress.current}/${wooSyncProgress.total} | ${wooSyncProgress.percent}%)...`
                             : "Syncing..."
                           : "Sync Products"}
                       </span>
@@ -745,7 +745,7 @@ export function StockManagementModal({
                           <div className="flex items-center gap-1.5 text-[11px] text-gray-400">
                             {it.brand && (
                               <span className="font-semibold">
-                                <HighlightedText text={it.brand} query={debouncedSearch} /> •
+                                <HighlightedText text={it.brand} query={debouncedSearch} /> |
                               </span>
                             )}
                             <span>

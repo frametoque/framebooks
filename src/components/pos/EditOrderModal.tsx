@@ -277,7 +277,7 @@ export function EditOrderModal({
                       <div className="text-xs font-bold text-foreground truncate">{item.name}</div>
                       <div className="text-[11px] text-gray-400 flex items-center gap-2 mt-0.5">
                         {item.sku && <span>SKU: {item.sku}</span>}
-                        <span>•</span>
+                        <span>|</span>
                         <span>Unit: LKR {formatLKR(item.price)}</span>
                       </div>
                     </div>
@@ -378,7 +378,7 @@ export function EditOrderModal({
                     <div>
                       <div className="text-xs font-bold text-foreground">{prod.item_name}</div>
                       <div className="text-[10px] text-gray-400">
-                        SKU: {prod.sku || "N/A"} • Stock: {prod.quantity}
+                        SKU: {prod.sku || "N/A"} | Stock: {prod.quantity}
                       </div>
                     </div>
                     <div className="flex items-center gap-2.5">

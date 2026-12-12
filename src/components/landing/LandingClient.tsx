@@ -124,7 +124,7 @@ export default function LandingClient({
                 <span className="w-1.5 h-1.5 rounded-full bg-[#00C750]" />
                 No credit card required
               </span>
-              <span className="hidden sm:inline text-gray-300">•</span>
+              <span className="hidden sm:inline text-gray-300">|</span>
               <span className="flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#00C750]" />
                 Instant setup

@@ -2161,8 +2161,8 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
                                     <span className="w-1 h-1 rounded-full bg-border"></span>
                                     <p className="text-xs text-muted-foreground">
                                       {pk.device_type === 'singleDevice' ? 'Single Device Key' : 'Multi-Device Passkey'}
-                                      {pk.backed_up ? ' • Backed up' : ''}
-                                      {pk.is_current_device ? ' • Ready on this Device' : ''}
+                                      {pk.backed_up ? ' | Backed up' : ''}
+                                      {pk.is_current_device ? ' | Ready on this Device' : ''}
                                     </p>
                                   </div>
                                 </div>

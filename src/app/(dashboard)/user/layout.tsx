@@ -1184,7 +1184,7 @@ const PosTopBarButton = ({ tenantInfo }: { tenantInfo: any }) => {
           href="/pos"
           prefetch={false}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-brand-500 hover:bg-brand-400 text-brand-900 font-bold text-xs transition-all active:scale-95 shadow-2xs group cursor-pointer"
-          title={`POS • Shift #${shiftNumber || "1"} Active`}
+          title={`POS | Shift #${shiftNumber || "1"} Active`}
         >
           <MdPointOfSale className="w-3.5 h-3.5 shrink-0" />
           <span>POS</span>
@@ -1198,7 +1198,7 @@ const PosTopBarButton = ({ tenantInfo }: { tenantInfo: any }) => {
         href="/pos"
         prefetch={false}
         className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-600 dark:text-amber-400 font-bold text-xs transition-all active:scale-95 shadow-2xs group cursor-pointer"
-        title="POS • Shift Closed (Click to Open POS & Start Shift)"
+        title="POS | Shift Closed (Click to Open POS & Start Shift)"
       >
         <MdPointOfSale className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
         <span>POS</span>
@@ -1314,7 +1314,7 @@ const StockSyncButton = () => {
       <span>
         {syncing
           ? progress && progress.total > 0
-            ? `Syncing (${progress.current}/${progress.total} • ${progress.percent}%)...`
+            ? `Syncing (${progress.current}/${progress.total} | ${progress.percent}%)...`
             : "Syncing..."
           : "Sync Products"}
       </span>

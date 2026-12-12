@@ -457,7 +457,7 @@ export function PaymentsClient({
                   <option value="">-- Choose Tenant Workspace --</option>
                   {allTenants.map((t: any) => (
                     <option key={t.id} value={t.id}>
-                      {t.name} (ID #{t.id} • Current: {t.plan || "Free"})
+                      {t.name} (ID #{t.id} | Current: {t.plan || "Free"})
                     </option>
                   ))}
                 </select>
@@ -849,7 +849,7 @@ export function PaymentsClient({
               <div>
                 <h3 className="text-lg font-bold text-foreground">Payment Receipt Document</h3>
                 <p className="text-xs text-muted-foreground">
-                  {previewSlip.tenant} • {previewSlip.ref}
+                  {previewSlip.tenant} | {previewSlip.ref}
                 </p>
               </div>
               <div className="flex items-center gap-2">

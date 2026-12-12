@@ -434,8 +434,8 @@ export function BusinessDetailView({
               )}
             </div>
             <p className="text-sm text-gray-500 mt-1">
-              Currency: <span className="font-semibold text-foreground">{tenant.currency || "LKR"}</span> • Created:{" "}
-              {tenant.created_at ? new Date(tenant.created_at).toLocaleDateString() : "N/A"} •{" "}
+              Currency: <span className="font-semibold text-foreground">{tenant.currency || "LKR"}</span> | Created:{" "}
+              {tenant.created_at ? new Date(tenant.created_at).toLocaleDateString() : "N/A"} |{" "}
               {members.length} {members.length === 1 ? "team member" : "team members"}
             </p>
           </div>
@@ -805,7 +805,7 @@ export function BusinessDetailView({
                       </span>
                     </div>
                     <p className="text-xs text-gray-400 mt-0.5">
-                      Price: LKR 3,000 / month • Retails terminals, barcode scanning, cashier shifts & stock deduction
+                      Price: LKR 3,000 / month | Retails terminals, barcode scanning, cashier shifts & stock deduction
                     </p>
                   </div>
                 </div>

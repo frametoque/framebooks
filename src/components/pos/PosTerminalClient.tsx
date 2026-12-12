@@ -110,7 +110,7 @@ function PosLiveClock({ variant }: { variant: "desktop" | "mobile" | "drawer" })
   return (
     <div className="hidden sm:flex items-center gap-2 text-xs select-none pl-1">
       <span className="hidden lg:inline text-muted-foreground font-medium">{formattedDate}</span>
-      <span className="hidden lg:inline text-muted-foreground/60">•</span>
+      <span className="hidden lg:inline text-muted-foreground/60">|</span>
       <span className="text-foreground font-bold tracking-tight tabular-nums">
         {formattedTime}
       </span>
@@ -2210,8 +2210,8 @@ export function PosTerminalClient({
             }`}
           >
             <Clock className="w-3.5 h-3.5" />
-            <span className="hidden xs:inline">{activeShift ? `${activeShift.counter_name || "Counter 1"} • Shift ${activeShift.shift_number || activeShift.id}` : "Open Shift"}</span>
-            <span className="xs:hidden">{activeShift ? `${activeShift.counter_name || "Counter 1"} • S${activeShift.shift_number || activeShift.id}` : "Shift"}</span>
+            <span className="hidden xs:inline">{activeShift ? `${activeShift.counter_name || "Counter 1"} | Shift ${activeShift.shift_number || activeShift.id}` : "Open Shift"}</span>
+            <span className="xs:hidden">{activeShift ? `${activeShift.counter_name || "Counter 1"} | S${activeShift.shift_number || activeShift.id}` : "Shift"}</span>
           </button>
 
           {/* Live Date and Time Display (Isolated component prevents full-terminal re-renders every second) */}
@@ -2254,7 +2254,7 @@ export function PosTerminalClient({
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-purple-500/15 border border-purple-500/30 text-purple-400 text-xs font-bold transition-all shadow-2xs animate-pulse cursor-pointer hover:bg-purple-500/25"
               title={
                 productSyncState.progress && productSyncState.progress.total > 0
-                  ? `Syncing products from WooCommerce (${productSyncState.progress.current}/${productSyncState.progress.total} • ${productSyncState.progress.percent}%). Click to open Stock.`
+                  ? `Syncing products from WooCommerce (${productSyncState.progress.current}/${productSyncState.progress.total} | ${productSyncState.progress.percent}%). Click to open Stock.`
                   : "Syncing products from WooCommerce... Click to open Stock."
               }
             >
@@ -2428,7 +2428,7 @@ export function PosTerminalClient({
           <span>Current Order ({cart.reduce((a, b) => a + b.quantity, 0)})</span>
           {cart.length > 0 && (
             <span className={`text-[10px] font-black ${mobileView === "cart" ? "text-brand-950 opacity-80" : "text-brand-500"}`}>
-              • LKR {formatLKR(totalAmount)}
+              | LKR {formatLKR(totalAmount)}
             </span>
           )}
         </button>
@@ -2912,7 +2912,7 @@ export function PosTerminalClient({
                           </span>
                           {item.category && (
                             <span className="text-[10px] text-gray-400">
-                              • {item.category}
+                              | {item.category}
                             </span>
                           )}
                           <button
@@ -3089,7 +3089,7 @@ export function PosTerminalClient({
                   <span className="truncate">
                     {appliedPromotionIds.length > 0
                       ? pendingManagerOffers.length > 0
-                        ? `Offers Applied (-LKR ${formatLKR(promotionalDiscount)}) • ${pendingManagerOffers.length} Pending Approval`
+                        ? `Offers Applied (-LKR ${formatLKR(promotionalDiscount)}) | ${pendingManagerOffers.length} Pending Approval`
                         : `Offers Applied (-LKR ${formatLKR(promotionalDiscount)})`
                       : pendingManagerOffers.length > 0
                       ? `${pendingManagerOffers.length} Special Offer(s) (Manager Approval on Checkout)`
@@ -3530,11 +3530,11 @@ export function PosTerminalClient({
                           </span>
                           {p.brand && (
                             <span className="text-gray-400 font-semibold truncate">
-                              • <HighlightedText text={p.brand} query={searchTerm} />
+                              | <HighlightedText text={p.brand} query={searchTerm} />
                             </span>
                           )}
                           <span className="text-gray-400 truncate">
-                            • <HighlightedText text={p.category} query={searchTerm} />
+                            | <HighlightedText text={p.category} query={searchTerm} />
                           </span>
                           {isHighlighted && (
                             <span className="hidden sm:inline text-[9px] font-bold text-brand-500 ml-auto shrink-0">
@@ -3991,7 +3991,7 @@ export function PosTerminalClient({
                   />
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-foreground truncate">{tenantName}</div>
-                    <div className="text-[10px] text-gray-400 truncate">{userName} • {userRole}</div>
+                    <div className="text-[10px] text-gray-400 truncate">{userName} | {userRole}</div>
                   </div>
                 </div>
               ) : (
@@ -4009,7 +4009,7 @@ export function PosTerminalClient({
                   />
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-foreground truncate">{tenantName}</div>
-                    <div className="text-[10px] text-gray-400 truncate">{userName} • {userRole}</div>
+                    <div className="text-[10px] text-gray-400 truncate">{userName} | {userRole}</div>
                   </div>
                 </Link>
               )}
@@ -4043,7 +4043,7 @@ export function PosTerminalClient({
                       <div className="text-xs font-bold text-foreground">Switch Business</div>
                       <div className="text-[10px] text-gray-400">
                         {userBusinesses.length} profile{userBusinesses.length !== 1 ? "s" : ""} available
-                        {pendingInvites.length > 0 ? ` • ${pendingInvites.length} pending invite${pendingInvites.length !== 1 ? "s" : ""}` : ""}
+                        {pendingInvites.length > 0 ? ` | ${pendingInvites.length} pending invite${pendingInvites.length !== 1 ? "s" : ""}` : ""}
                       </div>
                     </div>
                   </div>
@@ -4064,7 +4064,7 @@ export function PosTerminalClient({
                     <Clock className="w-4 h-4" />
                   </div>
                   <div className="text-xs font-bold text-foreground group-hover:text-brand-500">
-                    {activeShift ? `${activeShift.counter_name || "Counter 1"} • Shift ${activeShift.shift_number || activeShift.id}` : "Open Shift on Counter"}
+                    {activeShift ? `${activeShift.counter_name || "Counter 1"} | Shift ${activeShift.shift_number || activeShift.id}` : "Open Shift on Counter"}
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-gray-500 shrink-0" />

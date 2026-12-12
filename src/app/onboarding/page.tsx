@@ -568,7 +568,7 @@ export default function OnboardingPage() {
           <div className="text-center max-w-xl mx-auto mb-8 sm:mb-10">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E6FDF0] text-[#007A31] border border-[#00E35B]/20 text-xs font-bold mb-3">
               <span>Step 4 of 4</span>
-              <span>•</span>
+              <span>|</span>
               <span>Checkout & Activation</span>
             </div>
             <h1 className="text-3xl sm:text-4xl font-black text-[#082830] tracking-tight">
@@ -816,7 +816,7 @@ export default function OnboardingPage() {
             <div className="text-center max-w-2xl mx-auto mb-5 md:mb-3 md:shrink-0">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E6FDF0] text-[#007A31] border border-[#00E35B]/20 text-xs font-bold mb-2">
                 <span>Step 3 of 4</span>
-                <span>•</span>
+                <span>|</span>
                 <span>Workspace Setup</span>
               </div>
               <h1 className="text-3xl sm:text-4xl lg:text-3xl font-black text-[#082830] tracking-tight">
@@ -1246,7 +1246,7 @@ export default function OnboardingPage() {
               </button>
               <div className="flex items-center justify-center gap-4 text-[11px] text-gray-500 pt-1 font-medium text-center">
                 <span>✓ No hidden charges</span>
-                <span>•</span>
+                <span>|</span>
                 <span>Switch or cancel anytime</span>
               </div>
             </div>

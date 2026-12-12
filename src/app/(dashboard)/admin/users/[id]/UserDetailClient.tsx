@@ -505,9 +505,9 @@ export function UserDetailClient({ data }: { data: any }) {
                       <div key={pk.id} className="text-xs text-muted-foreground flex items-center gap-2">
                         <KeyRound className="w-3.5 h-3.5 text-blue-500" />
                         <span className="font-medium text-foreground">{pk.name}</span>
-                        <span>•</span>
+                        <span>|</span>
                         <span>{pk.device_type === "multiDevice" ? "Multi-Device Passkey" : "Single Device Key"}</span>
-                        <span>•</span>
+                        <span>|</span>
                         <span>Added {new Date(pk.created_at).toLocaleDateString()}</span>
                       </div>
                     ))}

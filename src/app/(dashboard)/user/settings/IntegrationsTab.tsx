@@ -332,7 +332,7 @@ export default function IntegrationsTab() {
                 <span>
                   {syncingAll
                     ? syncProgress && syncProgress.total > 0
-                      ? `Syncing (${syncProgress.processed}/${syncProgress.total} • ${syncProgress.percent}%)...`
+                      ? `Syncing (${syncProgress.processed}/${syncProgress.total} | ${syncProgress.percent}%)...`
                       : "Connecting..."
                     : "Import / Sync All Products"}
                 </span>

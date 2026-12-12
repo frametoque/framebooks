@@ -468,7 +468,7 @@ export default function AccountsPage() {
             {(totalDebtGiven > 0 || totalDebtTaken > 0) && (
               <div className="flex items-center gap-2 mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
                 <span>Given: <span className="font-semibold text-amber-600 dark:text-amber-400" data-stat-value>{formatLKR(totalDebtGiven)}</span></span>
-                <span>•</span>
+                <span>|</span>
                 <span>Taken: <span className="font-semibold text-purple-600 dark:text-purple-400" data-stat-value>{formatLKR(totalDebtTaken)}</span></span>
               </div>
             )}

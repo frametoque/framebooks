@@ -499,8 +499,8 @@ export default function ExpensesPage() {
                     )}
                   </div>
                   <p className="text-xs text-gray-500 dark:text-gray-400">
-                    {formatLKR(item.amount)} • <span className="capitalize">{item.frequency}</span>
-                    {item.category ? ` • ${item.category}` : ''}
+                    {formatLKR(item.amount)} | <span className="capitalize">{item.frequency}</span>
+                    {item.category ? ` | ${item.category}` : ''}
                   </p>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
                     <span className="text-indigo-600 dark:text-indigo-300 font-medium">
@@ -508,11 +508,11 @@ export default function ExpensesPage() {
                     </span>
                     {item.accountName ? (
                       <span className="text-gray-500 dark:text-gray-400">
-                        • {item.accountName} {item.bankName ? `(${item.bankName})` : ''}
+                        | {item.accountName} {item.bankName ? `(${item.bankName})` : ''}
                       </span>
                     ) : item.paymentMethod ? (
                       <span className="text-gray-500 dark:text-gray-400">
-                        • {item.paymentMethod}
+                        | {item.paymentMethod}
                       </span>
                     ) : null}
                   </div>
