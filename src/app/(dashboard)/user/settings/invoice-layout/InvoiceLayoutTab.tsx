@@ -759,7 +759,7 @@ export default function InvoiceLayoutTab({ canManage: initialCanManage = true, i
                         )}
                       </div>
                       <div className="text-[11px] text-muted-foreground font-mono mt-0.5">
-                        {cf.key} · <span className="uppercase">{cf.type}</span>
+                        {cf.key} | <span className="uppercase">{cf.type}</span>
                       </div>
                     </div>
                     {canManage && isProPlus && (

@@ -145,7 +145,7 @@ export default function AssetsInventoryPage() {
       sku: item.sku || '',
       serial_number: item.serial_number || '',
       quantity: item.quantity || 1,
-      status: item.status || 'Available',
+      status: (item.status || '').toLowerCase() === 'in use' ? 'Available' : (item.status || 'Available'),
       location: item.location || '',
       assigned_to: item.assigned_to || '',
       purchase_date: item.purchase_date ? new Date(item.purchase_date).toISOString().split('T')[0] : '',
@@ -277,7 +277,7 @@ export default function AssetsInventoryPage() {
   const totalAssetValue = data
     .filter(d => {
       const s = (d.status || '').toLowerCase();
-      return s !== 'disposed' && s !== 'sold';
+      return s !== 'disposed' && s !== 'sold' && s !== 'not available';
     })
     .reduce((acc, curr) => acc + (parseFloat(curr.purchase_price) || 0), 0);
   const categoriesCount = new Set(data.map(d => d.category).filter(Boolean)).size;
@@ -331,7 +331,7 @@ export default function AssetsInventoryPage() {
             <CheckCircle2 className="w-6 h-6" />
           </div>
           <div>
-            <p className="text-gray-500 dark:text-gray-400 text-sm font-medium">Active / In Use</p>
+            <p className="text-gray-500 dark:text-gray-400 text-sm font-medium">Available Assets</p>
             <p className="text-2xl font-bold mt-1 text-emerald-600 dark:text-green-400">
               <AnimatedNumber value={inUseOrAvailable} />
             </p>
@@ -440,19 +440,20 @@ export default function AssetsInventoryPage() {
                       )}
                     </div>
                   </th>
-                  <th className="text-left py-4 px-6 font-medium text-gray-600 dark:text-gray-400 text-sm hidden lg:table-cell">Expense & Receipts</th>
+                  <th className="text-left py-4 px-6 font-medium text-gray-600 dark:text-gray-400 text-sm hidden lg:table-cell">Notes & Expense</th>
                   <th className="text-right py-4 px-6 font-medium text-gray-600 dark:text-gray-400 text-sm">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {filteredData.map((item) => {
                   let statusColor = "bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-gray-500/10 dark:text-gray-400 dark:border-gray-500/20";
-                  const st = (item.status || '').toLowerCase();
+                  const rawSt = (item.status || '').toLowerCase();
+                  const st = rawSt === 'in use' ? 'available' : rawSt;
+                  const displayStatus = rawSt === 'in use' ? 'Available' : (item.status || 'Available');
                   if (st === 'available') statusColor = "bg-emerald-100/70 text-emerald-700 border-emerald-200/60 dark:bg-green-500/20 dark:text-green-400 dark:border-green-500/20";
-                  if (st === 'in use') statusColor = "bg-blue-100/70 text-blue-700 border-blue-200/60 dark:bg-blue-500/20 dark:text-blue-400 dark:border-blue-500/20";
                   if (st === 'maintenance') statusColor = "bg-amber-100/70 text-amber-700 border-amber-200/60 dark:bg-amber-500/20 dark:text-amber-400 dark:border-amber-500/20";
                   if (st === 'damaged' || st === 'broken' || st === 'lost') statusColor = "bg-red-100/70 text-red-700 border-red-200/60 dark:bg-red-500/20 dark:text-red-400 dark:border-red-500/20";
-                  if (st === 'disposed' || st === 'sold') statusColor = "bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-gray-500/10 dark:text-gray-400 dark:border-gray-500/20";
+                  if (st === 'disposed' || st === 'sold' || st === 'not available') statusColor = "bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-gray-500/10 dark:text-gray-400 dark:border-gray-500/20";
                   
                   const hasDocs = item.expense_receipt_url || item.warranty_letter_url;
 
@@ -467,26 +468,25 @@ export default function AssetsInventoryPage() {
                             </span>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs text-gray-500 dark:text-gray-400">
-                          {item.sku && (
-                            <span className="font-mono text-brand-600 dark:text-brand-400 font-semibold">{item.sku}</span>
-                          )}
-                          {item.serial_number && (
-                            <span className="font-mono">SN: {item.serial_number}</span>
-                          )}
-                          {item.location && (
-                            <span className="flex items-center gap-1 text-gray-500">
-                              <MapPin className="w-3 h-3 text-gray-400" />
-                              {item.location}
-                            </span>
-                          )}
-                          {item.assigned_to && (
-                            <span className="flex items-center gap-1 text-gray-500">
-                              <User className="w-3 h-3 text-gray-400" />
-                              {item.assigned_to}
-                            </span>
-                          )}
-                        </div>
+                        {(item.serial_number || item.location || item.assigned_to) && (
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs text-gray-500 dark:text-gray-400">
+                            {item.serial_number && (
+                              <span className="font-mono">SN: {item.serial_number}</span>
+                            )}
+                            {item.location && (
+                              <span className="flex items-center gap-1 text-gray-500">
+                                <MapPin className="w-3 h-3 text-gray-400" />
+                                {item.location}
+                              </span>
+                            )}
+                            {item.assigned_to && (
+                              <span className="flex items-center gap-1 text-gray-500">
+                                <User className="w-3 h-3 text-gray-400" />
+                                {item.assigned_to}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="py-4 px-6 text-sm text-gray-700 dark:text-gray-300">
                         <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium bg-black/5 dark:bg-white/5 border border-border">
@@ -495,7 +495,7 @@ export default function AssetsInventoryPage() {
                       </td>
                       <td className="py-4 px-6">
                         <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${statusColor}`}>
-                          {item.status || "Available"}
+                          {displayStatus}
                         </span>
                       </td>
                       <td className="py-4 px-6 text-sm text-gray-500 dark:text-gray-400 hidden sm:table-cell">
@@ -511,38 +511,21 @@ export default function AssetsInventoryPage() {
                         )}
                       </td>
                       <td className="py-4 px-6 hidden lg:table-cell">
-                        {item.expense_id ? (
+                        {item.notes || item.expense_id ? (
                           <div className="flex flex-col gap-1">
-                            {item.expense_desc && (
-                              <span className="text-xs text-gray-600 dark:text-gray-300 max-w-[180px] truncate" title={item.expense_desc}>
-                                {item.expense_desc}
+                            {item.notes && (
+                              <span className="text-xs text-gray-600 dark:text-gray-300 max-w-[200px] truncate" title={item.notes}>
+                                {item.notes}
                               </span>
                             )}
-                            <div className="flex items-center gap-2">
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold font-mono bg-slate-100 text-slate-700 border border-slate-200/80 dark:bg-white/10 dark:text-foreground">
-                                EXP-{item.expense_id}
-                              </span>
-                              {item.expense_receipt_url && (
-                                <button
-                                  type="button"
-                                  onClick={() => setViewingDoc({ url: item.expense_receipt_url, title: `Receipt for ${item.item_name}` })}
-                                  className="text-[11px] text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-0.5"
-                                >
-                                  <MdRemoveRedEye className="w-3 h-3" />
-                                  <span>Receipt</span>
-                                </button>
-                              )}
-                            </div>
+                            {item.expense_id && (
+                              <div>
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold font-mono bg-slate-100 text-slate-700 border border-slate-200/80 dark:bg-white/10 dark:text-foreground">
+                                  EXP-{item.expense_id}
+                                </span>
+                              </div>
+                            )}
                           </div>
-                        ) : item.warranty_letter_url ? (
-                          <button
-                            type="button"
-                            onClick={() => setViewingDoc({ url: item.warranty_letter_url, title: `Warranty - ${item.item_name}` })}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-emerald-600 dark:text-green-400 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors"
-                          >
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>Warranty File</span>
-                          </button>
                         ) : (
                           <span className="text-xs text-gray-400 dark:text-gray-600">-</span>
                         )}
@@ -648,10 +631,9 @@ export default function AssetsInventoryPage() {
                         className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-brand-500 text-foreground shadow-2xs"
                       >
                         <option value="Available">Available</option>
-                        <option value="In Use">In Use</option>
                         <option value="Maintenance">Maintenance</option>
                         <option value="Damaged">Damaged</option>
-                        <option value="Disposed">Disposed</option>
+                        <option value="Not Available">Not Available</option>
                       </select>
                     </div>
                   </div>
@@ -745,7 +727,7 @@ export default function AssetsInventoryPage() {
                       <option value="" className="bg-card text-gray-400">- None -</option>
                       {expenses.map(exp => (
                         <option key={exp.id} value={String(exp.id)} className="bg-card text-foreground">
-                          {exp.date} · {exp.description} · {formatLKR(exp.amount)}
+                          {exp.date} | {exp.description} | {formatLKR(exp.amount)}
                         </option>
                       ))}
                     </select>

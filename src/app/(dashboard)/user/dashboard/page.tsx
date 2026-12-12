@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { Loader } from "@/components/ui/Loader";
 import Link from "next/link";
-import { Receipt, Folder, CheckSquare, Droplets, ArrowRight } from "lucide-react";
+import { Banknote, Folder, CheckSquare, Droplets, ArrowRight } from "lucide-react";
 import { MdAccountBalance, MdAccountBalanceWallet, MdTrendingUp, MdErrorOutline, MdCallMade, MdCallReceived, MdInsertDriveFile, MdGroup, MdRemoveRedEye, MdCalendarToday, MdLocationOn, MdKeyboardArrowLeft, MdKeyboardArrowRight, MdCheck, MdPointOfSale } from "react-icons/md";
 import { motion, Variants } from "framer-motion";
 import { getDashboardData } from "../actions/actions";
@@ -42,6 +42,15 @@ const formatLKR = (amount: number) => {
   return `${num} LKR`;
 };
 
+const formatUSD = (amount: number) => {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount || 0);
+};
+
 const COLORS = ["#10b981", "#3b82f6", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899"];
 
 export default function DashboardPage() {
@@ -53,7 +62,23 @@ export default function DashboardPage() {
   const [chartYear, setChartYear] = useState<number>(new Date().getFullYear());
   const [pendingInvitations, setPendingInvitations] = useState<any[]>([]);
   const [isProcessingInvite, setIsProcessingInvite] = useState<string | null>(null);
+  const [usdRate, setUsdRate] = useState<number | null>(null);
   const [modalMessage, setModalMessage] = useState<{title: string, message: string, type: 'success' | 'error', onDismiss?: () => void} | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/exchange-rate")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) => {
+        if (!cancelled && typeof res?.rate === "number") {
+          setUsdRate(res.rate);
+        }
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -182,12 +207,22 @@ export default function DashboardPage() {
     );
   }
 
+  const netWorthLkr = data.netWorth ?? ((data.totalAssets || 0) + (data.totalAssetValue || 0));
+
   const stats = [
+    { 
+      label: "Net Worth", 
+      value: formatLKR(netWorthLkr), 
+      subtext: usdRate !== null ? `${formatUSD(netWorthLkr * usdRate)} USD` : undefined,
+      icon: MdAccountBalance, 
+      color: "text-indigo-700 dark:text-indigo-400", 
+      bg: "bg-indigo-100/70 dark:bg-indigo-400/10"
+    },
     { 
       label: "Available Funds", 
       value: formatLKR(data.totalAssets || 0), 
       subtext: (data.totalAfterDebts !== undefined && data.totalAfterDebts > data.totalAssets) ? `After Debts: ${formatLKR(data.totalAfterDebts)}` : (data.totalCapital > 0 ? `Total Capital: ${formatLKR(data.totalCapital)}` : undefined), 
-      icon: MdAccountBalance, 
+      icon: Banknote, 
       color: "text-blue-700 dark:text-blue-400", 
       bg: "bg-blue-100/70 dark:bg-blue-400/10",
       href: "/user/accounts"
@@ -199,14 +234,6 @@ export default function DashboardPage() {
       color: "text-emerald-700 dark:text-green-400", 
       bg: "bg-emerald-100/70 dark:bg-green-400/10",
       href: "/user/income"
-    },
-    { 
-      label: "Total Expenses", 
-      value: formatLKR(data.totalExpenses), 
-      icon: Receipt, 
-      color: "text-red-700 dark:text-red-400", 
-      bg: "bg-red-100/70 dark:bg-red-400/10",
-      href: "/user/expenses"
     },
     { 
       label: "Net Profit", 

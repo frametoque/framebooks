@@ -2,16 +2,8 @@ import Providers from "@/components/Providers";
 import { Analytics } from "@vercel/analytics/react";
 import "./globals.css";
 import type { Metadata, Viewport } from 'next'
-import { DM_Mono } from "next/font/google";
 import { ConfirmProvider } from "@/components/ui/ConfirmProvider";
 import PwaThemeSync from "@/components/pwa/PwaThemeSync";
-
-const dmMono = DM_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-  weight: ["400", "500"],
-  display: "swap",
-});
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -105,7 +97,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body suppressHydrationWarning
-        className={`${dmMono.variable} font-sans antialiased tracking-tight`}
+        className="font-sans antialiased tracking-tight"
       >
         <Providers>
           <PwaThemeSync />

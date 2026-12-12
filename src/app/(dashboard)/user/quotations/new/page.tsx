@@ -469,7 +469,7 @@ export default function NewQuotationPage() {
                 <option value="" className="bg-card text-gray-400">- No bank account -</option>
                 {bankAccounts.map(acc => (
                   <option key={acc.id} value={String(acc.id)} className="bg-card text-foreground">
-                    {acc.name} · {acc.bank} · {acc.number}
+                    {acc.name} | {acc.bank} | {acc.number}
                   </option>
                 ))}
               </select>

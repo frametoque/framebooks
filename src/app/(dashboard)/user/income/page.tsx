@@ -4,7 +4,7 @@ import { Loader } from "@/components/ui/Loader";
 
 import { useEffect, useState, useMemo } from "react";
 import { Edit2, Loader2, FilePlus, Trash } from "lucide-react";
-import { MdAccountBalanceWallet, MdTrendingUp, MdCalendarToday, MdAdd, MdDelete, MdInsertDriveFile, MdClose, MdRemoveRedEye } from "react-icons/md";
+import { MdAccountBalanceWallet, MdTrendingUp, MdCalendarToday, MdAdd, MdDelete, MdInsertDriveFile, MdClose, MdRemoveRedEye, MdSearch } from "react-icons/md";
 import ClientCombobox from "../components/ClientCombobox";
 import Link from "next/link";
 import { getIncomes, createIncome, deleteIncome, updateIncome, uploadReceipt, getClients, createClient, createInvoice, getInvoices, getLimitStatus } from "../actions/actions";
@@ -91,6 +91,7 @@ export default function IncomePage() {
   const { confirm } = useConfirm();
   const { requireAuth } = useAppLock();
   const [activeFilter, setActiveFilter] = useState("All");
+  const [searchTerm, setSearchTerm] = useState("");
   const [serverCategories, setServerCategories] = useState<string[]>([]);
   const filters = ["All", ...serverCategories];
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -452,9 +453,19 @@ export default function IncomePage() {
 
   const dynamicFilters = ["All", ...dynamicCategories];
 
-  // Filter: match if any of the row's categories includes the active filter
+  // Filter: match if any of the row's categories includes the active filter and search term
   const filteredIncome = data.items.filter((row: any) => {
-    return categoryMatches(row.category, activeFilter);
+    if (!categoryMatches(row.category, activeFilter)) return false;
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (row.description || "").toLowerCase().includes(q) ||
+      (row.client || "").toLowerCase().includes(q) ||
+      (row.category || "").toLowerCase().includes(q) ||
+      (row.invoiceId || "").toLowerCase().includes(q) ||
+      (row.date || "").toLowerCase().includes(q) ||
+      String(row.amount ?? "").toLowerCase().includes(q)
+    );
   });
 
   return (
@@ -473,7 +484,7 @@ export default function IncomePage() {
         ))}
       </div>
 
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         {/* Filters */}
         <div className="flex flex-wrap gap-2">
           {dynamicFilters.map((f) => (
@@ -484,11 +495,34 @@ export default function IncomePage() {
           ))}
         </div>
 
-        {role !== 'Viewer' && (
-          <button onClick={openNew} className="flex items-center gap-2 px-6 py-2.5 bg-brand-500 hover:bg-brand-400 text-brand-950 rounded-3xl font-bold transition-colors w-full sm:w-auto justify-center shadow-xs">
-            <MdAdd className="w-5 h-5" /> Record Income
-          </button>
-        )}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto shrink-0">
+          <div className="relative w-full sm:w-64 shrink-0">
+            <MdSearch className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-500 dark:text-gray-400" />
+            <input
+              type="text"
+              placeholder="Search income..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full bg-card border border-border rounded-full pl-11 pr-9 py-2.5 outline-none focus:border-brand-500 transition-colors text-sm text-foreground shadow-2xs placeholder:text-gray-400"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm("")}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-foreground transition-colors"
+              >
+                <MdClose className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {role !== 'Viewer' && (
+            <button onClick={openNew} className="flex items-center gap-2 px-6 py-2.5 bg-brand-500 hover:bg-brand-400 text-brand-950 rounded-3xl font-bold transition-colors w-full sm:w-auto justify-center shadow-xs shrink-0 whitespace-nowrap">
+              <MdAdd className="w-5 h-5" /> Record Income
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Table & Mobile Cards */}
@@ -1046,7 +1080,7 @@ export default function IncomePage() {
                     <option value="" className="bg-card text-foreground">- No bank account -</option>
                     {bankAccounts.map(acc => (
                       <option key={acc.id} value={String(acc.id)} className="bg-card text-foreground">
-                        {acc.name} · {acc.bank} · {acc.number}
+                        {acc.name} | {acc.bank} | {acc.number}
                       </option>
                     ))}
                   </select>

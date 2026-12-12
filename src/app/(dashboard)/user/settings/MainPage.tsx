@@ -3685,7 +3685,7 @@ function BillingView({
                 </span>
                 <span className="text-sm font-black text-brand-600 dark:text-brand-400 capitalize flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-brand-500 animate-pulse"></span>
-                  {switchTargetInterval} ({switchTargetInterval === "yearly" ? "Save 17% · 2 Mo Free" : "Per Month"})
+                  {switchTargetInterval} ({switchTargetInterval === "yearly" ? "Save 17% | 2 Mo Free" : "Per Month"})
                 </span>
               </div>
             </div>

@@ -354,6 +354,13 @@ async function _getDashboardData(tenantId: string, start: string, end: string) {
       GROUP BY COALESCE(c.full_name, inv_c.full_name)
       ORDER BY value DESC
       LIMIT 6
+    ),
+    asset_summary AS (
+      SELECT COALESCE(SUM(COALESCE(purchase_price, 0)), 0) as total_value
+      FROM inventory
+      WHERE tenant_id = ${tenantId}
+        AND is_asset = TRUE
+        AND LOWER(COALESCE(status, '')) NOT IN ('disposed', 'sold', 'not available')
     )
     SELECT
       (SELECT row_to_json(range_inc) FROM range_inc) as range_income,
@@ -370,11 +377,14 @@ async function _getDashboardData(tenantId: string, start: string, end: string) {
       (SELECT count FROM clients_cnt) as clients_count,
       (SELECT COALESCE(json_agg(unpaid_clients), '[]'::json) FROM unpaid_clients) as unpaid_clients,
       (SELECT COALESCE(SUM(initial_balance + total_inc + total_tr_in - total_exp - total_tr_out), 0) FROM acc_summary) as total_assets,
+      (SELECT total_value FROM asset_summary) as total_asset_value,
       (SELECT COUNT(*) FROM accounts WHERE tenant_id = ${tenantId} AND is_hidden IS NOT TRUE) as accounts_count,
       (SELECT COALESCE(json_agg(top_clients), '[]'::json) FROM top_clients) as top_clients
   `;
 
   const totalAssets = parseFloat(result?.total_assets || 0);
+  const totalAssetValue = parseFloat(result?.total_asset_value || 0);
+  const netWorth = totalAssets + totalAssetValue;
   const totalAfterDebts = totalAssets;
   const totalCapital = 0;
 
@@ -504,6 +514,8 @@ async function _getDashboardData(tenantId: string, start: string, end: string) {
     totalIncome,
     totalExpenses,
     totalAssets,
+    totalAssetValue,
+    netWorth,
     accountsCount: parseInt(result?.accounts_count || 0, 10),
     totalAfterDebts,
     totalCapital,

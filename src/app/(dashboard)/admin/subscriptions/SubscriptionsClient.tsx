@@ -684,7 +684,7 @@ export function SubscriptionsClient({
                             day: "numeric",
                             year: "numeric",
                           })}{" "}
-                          ·{" "}
+                          |{" "}
                           {new Date(group.lastActivityAt).toLocaleTimeString([], {
                             hour: "2-digit",
                             minute: "2-digit",

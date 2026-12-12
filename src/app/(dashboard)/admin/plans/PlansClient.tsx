@@ -326,7 +326,7 @@ export function PlansClient({
                           </span>
                         </div>
                         <div className="text-[11px] text-muted-foreground font-medium">
-                          {formatLKR(breakdown.coveringYearly)} /year (save ~17% · 2 months free)
+                          {formatLKR(breakdown.coveringYearly)} /year (save ~17% | 2 months free)
                         </div>
 
                         {/* Our Price, Fee and Covering Breakdown Card */}

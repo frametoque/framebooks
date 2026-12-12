@@ -194,7 +194,7 @@ export function DashboardClient({
                           </Link>
                           <div className="text-[11px] text-muted-foreground mt-0.5 space-y-0.5">
                             <p className="truncate">
-                              {item.planName} · {isYearly ? "Yearly" : "Monthly"}
+                              {item.planName} | {isYearly ? "Yearly" : "Monthly"}
                               {isYearly && item.yearlyPrice > 0
                                 ? ` (${item.yearlyPrice.toLocaleString()} ÷ 12 = ${item.baseMonthlyPrice.toLocaleString()})`
                                 : ""}
@@ -305,7 +305,7 @@ export function DashboardClient({
             {charts.revenueByPlan && charts.revenueByPlan.length > 0 && (
               <div className="pt-1 space-y-1">
                 <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-1.5">
-                  Revenue this month · by plan
+                  Revenue this month | by plan
                 </p>
                 {charts.revenueByPlan.map((r: any, i: number) => {
                   const totalPlanRevenue = charts.revenueByPlan.reduce(

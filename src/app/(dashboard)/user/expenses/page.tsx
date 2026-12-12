@@ -4,12 +4,13 @@ import { useRouter } from "next/navigation";
 
 
 import { useEffect, useState, useMemo } from "react";
-import { Receipt, Edit2, UploadCloud, Loader2, RefreshCw } from "lucide-react";
-import { MdCalendarToday, MdCreditCard, MdAdd, MdDelete, MdClose, MdRemoveRedEye } from "react-icons/md";
+import { Receipt, Edit2, UploadCloud, Loader2, RefreshCw, Building2, Check } from "lucide-react";
+import { MdCalendarToday, MdCreditCard, MdAdd, MdDelete, MdClose, MdRemoveRedEye, MdSearch } from "react-icons/md";
 import { 
   getExpenses, createExpense, deleteExpense, updateExpense, uploadReceipt,
   getScheduledExpenses, createScheduledExpense, updateScheduledExpense, deleteScheduledExpense, getLimitStatus
 } from "../actions/actions";
+import { createInventoryItem } from "../actions/inventory";
 import { useRole } from "../context/RoleContext";
 import { getAccounts } from "../actions/accounts";
 import { getTenantInfo } from "../actions/tenants";
@@ -86,6 +87,7 @@ export default function ExpensesPage() {
   const router = useRouter();
   const { requireAuth } = useAppLock();
   const [activeFilter, setActiveFilter] = useState("All");
+  const [searchTerm, setSearchTerm] = useState("");
   const [serverCategories, setServerCategories] = useState<string[]>([]);
   const filters = ["All", ...serverCategories];
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -98,6 +100,8 @@ export default function ExpensesPage() {
   
   // Edit state
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [addingToAssets, setAddingToAssets] = useState(false);
+  const [addedToAssets, setAddedToAssets] = useState(false);
   const { role } = useRole();
   
   // Date context
@@ -363,7 +367,29 @@ export default function ExpensesPage() {
     });
     setSelectedCategories(parseCategories(row.category).length ? parseCategories(row.category) : []);
     setReceiptFile(null);
+    setAddedToAssets(false);
     setIsModalOpen(true);
+  };
+
+  const handleAddToAssets = async () => {
+    if (!editingId || addingToAssets || addedToAssets) return;
+    setAddingToAssets(true);
+    try {
+      await createInventoryItem({
+        item_name: formData.description.trim() || `Expense #${editingId}`,
+        category: selectedCategories[0] || "Office Equipment",
+        purchase_date: formData.date || null,
+        purchase_price: formData.amount ? parseFloat(formData.amount) : 0,
+        status: "Available",
+        expense_id: editingId,
+        quantity: 1,
+      });
+      setAddedToAssets(true);
+    } catch (err: any) {
+      alert(err?.message || "Failed to add expense to assets.");
+    } finally {
+      setAddingToAssets(false);
+    }
   };
 
   const handleDelete = async (id: number) => {
@@ -445,7 +471,17 @@ export default function ExpensesPage() {
   const dynamicFilters = ["All", ...dynamicCategories];
 
   const filteredExpenses = data.items.filter((row: any) => {
-    return categoryMatches(row.category, activeFilter);
+    if (!categoryMatches(row.category, activeFilter)) return false;
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (row.description || "").toLowerCase().includes(q) ||
+      (row.category || "").toLowerCase().includes(q) ||
+      (row.paymentMethod || "").toLowerCase().includes(q) ||
+      `exp-${row.id}`.toLowerCase().includes(q) ||
+      (row.date || "").toLowerCase().includes(q) ||
+      String(row.amount ?? "").toLowerCase().includes(q)
+    );
   });
 
   return (
@@ -541,7 +577,7 @@ export default function ExpensesPage() {
         </div>
       )}
 
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         {/* Filters */}
         <div className="flex flex-wrap gap-2">
           {dynamicFilters.map((f) => (
@@ -559,15 +595,29 @@ export default function ExpensesPage() {
           ))}
         </div>
 
-        {role !== 'Viewer' && (
-          <div className="flex items-center gap-2.5 w-full sm:w-auto">
-            <button 
-              onClick={handleNewScheduled}
-              className="flex items-center justify-center gap-2 px-4 py-2.5 bg-card hover:bg-black/5 dark:hover:bg-white/5 text-foreground border border-border rounded-3xl font-semibold transition-colors cursor-pointer w-full sm:w-auto shadow-2xs text-sm"
-            >
-              <RefreshCw className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              Schedule Expense
-            </button>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto shrink-0">
+          <div className="relative w-full sm:w-64 shrink-0">
+            <MdSearch className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-500 dark:text-gray-400" />
+            <input
+              type="text"
+              placeholder="Search expenses..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full bg-card border border-border rounded-full pl-11 pr-9 py-2.5 outline-none focus:border-brand-500 transition-colors text-sm text-foreground shadow-2xs placeholder:text-gray-400"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm("")}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-foreground transition-colors"
+              >
+                <MdClose className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {role !== 'Viewer' && (
             <button 
               onClick={() => {
                 setEditingId(null);
@@ -586,13 +636,13 @@ export default function ExpensesPage() {
                 setReceiptFile(null);
                 setIsModalOpen(true);
               }}
-              className="flex items-center justify-center gap-2 px-6 py-2.5 bg-brand-500 hover:bg-brand-400 text-brand-950 rounded-3xl font-bold transition-colors cursor-pointer w-full sm:w-auto shadow-xs text-sm"
+              className="flex items-center justify-center gap-2 px-6 py-2.5 bg-brand-500 hover:bg-brand-400 text-brand-950 rounded-3xl font-bold transition-colors cursor-pointer w-full sm:w-auto shadow-xs text-sm whitespace-nowrap"
             >
               <MdAdd className="w-5 h-5" />
               Record Expense
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Expenses History Table & Mobile Cards */}
@@ -921,14 +971,39 @@ export default function ExpensesPage() {
                 </div>
               </div>
             </div>
-            <div className="p-6 border-t border-border flex justify-end gap-3 bg-card">
-              <button onClick={() => setIsModalOpen(false)} className="px-6 py-2.5 rounded-full font-medium hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer text-foreground" disabled={saving || convertingPdf}>
-                Cancel
-              </button>
-              <button onClick={handleSave} disabled={saving || convertingPdf} className="flex items-center gap-2 px-6 py-2.5 bg-brand-500 hover:bg-brand-400 text-brand-950 rounded-full font-bold transition-colors cursor-pointer disabled:opacity-50 shadow-xs">
-                {saving && <Loader size="sm" />}
-                {saving ? "Saving..." : (editingId ? "Update Expense" : "Save Expense")}
-              </button>
+            <div className={`p-6 border-t border-border flex flex-wrap items-center gap-3 bg-card ${editingId ? 'justify-between' : 'justify-end'}`}>
+              {editingId && (
+                <button
+                  type="button"
+                  onClick={handleAddToAssets}
+                  disabled={saving || convertingPdf || addingToAssets || addedToAssets}
+                  className={`flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold border transition-colors cursor-pointer disabled:opacity-60 ${
+                    addedToAssets
+                      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                      : "bg-card hover:bg-black/5 dark:hover:bg-white/10 text-foreground border-border shadow-2xs"
+                  }`}
+                >
+                  {addingToAssets ? (
+                    <Loader size="sm" />
+                  ) : addedToAssets ? (
+                    <Check className="w-4 h-4" />
+                  ) : (
+                    <Building2 className="w-4 h-4 text-brand-500" />
+                  )}
+                  <span>
+                    {addingToAssets ? "Adding..." : addedToAssets ? "Added to Assets" : "Add to Assets"}
+                  </span>
+                </button>
+              )}
+              <div className="flex items-center gap-3 ml-auto">
+                <button onClick={() => setIsModalOpen(false)} className="px-6 py-2.5 rounded-full font-medium hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer text-foreground" disabled={saving || convertingPdf || addingToAssets}>
+                  Cancel
+                </button>
+                <button onClick={handleSave} disabled={saving || convertingPdf || addingToAssets} className="flex items-center gap-2 px-6 py-2.5 bg-brand-500 hover:bg-brand-400 text-brand-950 rounded-full font-bold transition-colors cursor-pointer disabled:opacity-50 shadow-xs">
+                  {saving && <Loader size="sm" />}
+                  {saving ? "Saving..." : (editingId ? "Update Expense" : "Save Expense")}
+                </button>
+              </div>
             </div>
           </div>
         </div>

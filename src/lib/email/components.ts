@@ -18,7 +18,7 @@ export function renderCodeBlock(code: string): string {
   <tr>
     <td>
       <div class="code-box" style="background-color: #f4f5f7; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px 20px; text-align: left;">
-        <span class="code-text" style="font-family: 'SF Mono', Menlo, Consolas, Monaco, monospace; font-size: 32px; font-weight: 700; letter-spacing: 6px; color: #0f172a; line-height: 38px; display: inline-block;">${escapeHtml(cleanCode)}</span>
+        <span class="code-text" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 32px; font-weight: 700; letter-spacing: 6px; color: #0f172a; line-height: 38px; display: inline-block;">${escapeHtml(cleanCode)}</span>
       </div>
     </td>
   </tr>

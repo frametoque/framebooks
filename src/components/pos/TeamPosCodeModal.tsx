@@ -209,7 +209,7 @@ export function TeamPosCodeModal({
               height: 140px;
             }
             .code {
-              font-family: monospace;
+              font-family: 'Google Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
               font-size: 18px;
               font-weight: bold;
               letter-spacing: 2px;

@@ -35,7 +35,7 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
   const [hasAppLock, setHasAppLock] = useState(false);
   const [autoLockDuration, setAutoLockDuration] = useState<number>(300000); // Default to 5 minutes
   const [highSecurityMode, setHighSecurityMode] = useState<boolean>(false);
-  const [lastActivity, setLastActivity] = useState<number>(Date.now());
+  const lastActivityRef = useRef<number>(Date.now());
   const [isChecking, setIsChecking] = useState(true);
   const [authCallback, setAuthCallback] = useState<(() => void | Promise<void>) | null>(null);
   const lastSavedActivity = useRef<number>(Date.now());
@@ -114,20 +114,20 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
     if (!hasAppLock || isLocked || autoLockDuration === 0) return;
 
     const interval = setInterval(() => {
-      if (Date.now() - lastActivity > autoLockDuration) {
+      if (Date.now() - lastActivityRef.current > autoLockDuration) {
         setIsLocked(true);
         localStorage.setItem("app-lock-unlocked", "false");
       }
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [hasAppLock, isLocked, autoLockDuration, lastActivity]);
+  }, [hasAppLock, isLocked, autoLockDuration]);
 
   // Track activity
   useEffect(() => {
     const updateActivity = () => {
       const now = Date.now();
-      setLastActivity(now);
+      lastActivityRef.current = now;
       
       // Throttle localStorage writes to once every 2 seconds
       if (now - lastSavedActivity.current > 2000) {
@@ -147,7 +147,7 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
   const unlock = () => {
     setIsLocked(false);
     const now = Date.now();
-    setLastActivity(now);
+    lastActivityRef.current = now;
     lastSavedActivity.current = now;
     localStorage.setItem("app-lock-unlocked", "true");
     localStorage.setItem("app-lock-last-activity", now.toString());

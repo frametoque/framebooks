@@ -641,7 +641,7 @@ export default function OnboardingPage() {
                         : "bg-white text-gray-600 border-gray-200 hover:border-gray-400"
                     }`}
                   >
-                    Yearly (Save 17% · 2 Mo Free)
+                    Yearly (Save 17% | 2 Mo Free)
                   </button>
                 </div>
               </div>
@@ -1332,7 +1332,7 @@ export default function OnboardingPage() {
           </div>
 
           <p className="text-center text-[10px] text-gray-400 font-medium mt-2">
-            ✓ No hidden charges · Switch or cancel anytime
+            ✓ No hidden charges | Switch or cancel anytime
           </p>
         </div>
       </div>
