@@ -3891,6 +3891,7 @@ function AdminPreferencesView() {
     invoicePrefix: "INV",
     maxUploadSize: "5",
     defaultViewRange: "lifetime",
+    bankInterestDay: 1,
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -3909,6 +3910,7 @@ function AdminPreferencesView() {
               ...data.prefs,
               currency: data.prefs.currency || "LKR",
               defaultViewRange: data.prefs.defaultViewRange || localStorage.getItem("framebooks_default_range") || "lifetime",
+              bankInterestDay: Number(data.prefs.bankInterestDay) >= 1 && Number(data.prefs.bankInterestDay) <= 31 ? Math.floor(Number(data.prefs.bankInterestDay)) : 1,
             }));
           }
         }
@@ -4009,6 +4011,31 @@ function AdminPreferencesView() {
               min="1"
               max="50"
             />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <div>
+            <label className="block text-sm font-medium text-gray-300 mb-2">Monthly Bank Interest Prompt Day</label>
+            <select
+              value={prefs.bankInterestDay || 1}
+              onChange={(e) => setPrefs({ ...prefs, bankInterestDay: Number(e.target.value) })}
+              className="w-full px-4 py-3 bg-transparent border border-border rounded-3xl text-foreground focus:outline-none focus:ring-2 focus:ring-brand-500/50"
+            >
+              {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => {
+                const j = day % 10;
+                const k = day % 100;
+                const suffix = j === 1 && k !== 11 ? "st" : j === 2 && k !== 12 ? "nd" : j === 3 && k !== 13 ? "rd" : "th";
+                return (
+                  <option key={day} value={day}>
+                    {day}{suffix} day of every month{day === 1 ? " (Default)" : ""}
+                  </option>
+                );
+              })}
+            </select>
+            <p className="text-xs text-muted-foreground mt-1.5">
+              Popup appears on Dashboard, Income, and Bank Accounts starting on this day each month until recorded. For shorter months, it triggers on the last day.
+            </p>
           </div>
         </div>
 

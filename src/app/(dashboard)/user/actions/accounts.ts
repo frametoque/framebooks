@@ -7,6 +7,28 @@ import { logSystemAction } from "@/lib/logger";
 import { getTenantId } from "./actions";
 import { encryptField, decryptField, blindIndex } from "@/lib/security/crypto";
 
+async function ensureBankCategoryColumns() {
+  await sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS owner_name TEXT`.catch(() => {});
+  await sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS owner_name_enc TEXT`.catch(() => {});
+  await sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS bank_category TEXT`.catch(() => {});
+  await sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS fd_frequency TEXT`.catch(() => {});
+  await sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS fd_renewal_month INTEGER`.catch(() => {});
+  await sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS fd_renewal_year INTEGER`.catch(() => {});
+  await sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS linked_partner_id INTEGER`.catch(() => {});
+}
+
+function normalizeBankCategory(cat?: string | null): 'savings' | 'current' | 'fixed' | 'money_market' {
+  const c = String(cat || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (c === "current") return "current";
+  if (c === "fixed" || c === "fd" || c === "fixed_deposit") return "fixed";
+  if (c === "money_market") return "money_market";
+  return "savings";
+}
+
+function normalizeFdFrequency(freq?: string | null): 'monthly' | 'yearly' {
+  return String(freq || "").trim().toLowerCase() === "yearly" ? "yearly" : "monthly";
+}
+
 // Fetch all accounts and calculate running balances
 export async function getAccounts(startDate?: string, endDate?: string) {
   const start = startDate || '1970-01-01';
@@ -14,12 +36,12 @@ export async function getAccounts(startDate?: string, endDate?: string) {
 
   const tenantId = await getTenantId();
 
-  // Ensure owner_name columns exist
-  await sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS owner_name TEXT`.catch(() => {});
-  await sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS owner_name_enc TEXT`.catch(() => {});
+  // Ensure owner_name and bank category / FD columns exist
+  await ensureBankCategoryColumns();
 
   const rows = await sql`
-    SELECT id, name, owner_name, owner_name_enc, type, bank_name, account_number, account_number_enc, branch, branch_enc, initial_balance, created_at, is_default, is_hidden
+    SELECT id, name, owner_name, owner_name_enc, type, bank_name, account_number, account_number_enc, branch, branch_enc, initial_balance, created_at, is_default, is_hidden,
+           bank_category, fd_frequency, fd_renewal_month, fd_renewal_year, linked_partner_id
     FROM accounts
     WHERE is_hidden IS NOT TRUE AND tenant_id = ${tenantId}
     ORDER BY created_at ASC
@@ -79,6 +101,11 @@ export async function getAccounts(startDate?: string, endDate?: string) {
       branch: resolvedBranch,
       initialBalance: parseFloat(r.initial_balance || "0"),
       createdAt: r.created_at,
+      bankCategory: r.bank_category ? normalizeBankCategory(r.bank_category) : "savings",
+      fdFrequency: r.fd_frequency ? normalizeFdFrequency(r.fd_frequency) : "monthly",
+      fdRenewalMonth: r.fd_renewal_month != null ? Number(r.fd_renewal_month) : null,
+      fdRenewalYear: r.fd_renewal_year != null ? Number(r.fd_renewal_year) : null,
+      linkedPartnerId: r.linked_partner_id != null ? Number(r.linked_partner_id) : null,
       
       isDefault: r.is_default === true,
       currentBalance: parseFloat(r.initial_balance || "0"),
@@ -153,11 +180,13 @@ export async function getAccounts(startDate?: string, endDate?: string) {
   return accounts;
 }
 
-export async function createAccount(data: { name: string; ownerName?: string; type: string; bankName?: string; accountNumber?: string; branch?: string; initialBalance: number; }) {
+export async function createAccount(data: { name: string; ownerName?: string; type: string; bankName?: string; accountNumber?: string; branch?: string; initialBalance: number; bankCategory?: string; fdFrequency?: string; fdRenewalMonth?: number | null; fdRenewalYear?: number | null; linkedPartnerId?: number | null; }) {
   const { error: rbacError } = await requirePermission('accounts', 'update');
   if (rbacError) throw new Error(rbacError);
 
   const typeLower = String(data.type || '').toLowerCase();
+  const isBankType = typeLower === 'bank' || typeLower === 'bank account';
+  const isPartnerDebtType = typeLower.includes('partner') && (typeLower.includes('debt') || typeLower.includes('loan'));
   const isDebtType = !typeLower.includes('partner') && (typeLower.includes('debt') || typeLower.includes('loan'));
   if (isDebtType) {
     const { getTenantPlan } = await import("./plan");
@@ -172,14 +201,40 @@ export async function createAccount(data: { name: string; ownerName?: string; ty
 
   const tenantId = await getTenantId();
 
-  // Ensure owner_name columns exist
-  await sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS owner_name TEXT`.catch(() => {});
-  await sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS owner_name_enc TEXT`.catch(() => {});
+  // Ensure owner_name and bank category / FD columns exist
+  await ensureBankCategoryColumns();
+
+  let linkedPartnerId: number | null = null;
+  if (isPartnerDebtType) {
+    const candidateId = Number(data.linkedPartnerId);
+    if (!Number.isFinite(candidateId) || candidateId <= 0) {
+      return { error: 'Partner Debt accounts must be linked to a Partner Account.' };
+    }
+    const partnerRows = await sql`
+      SELECT id FROM accounts
+      WHERE id = ${candidateId}
+        AND tenant_id = ${tenantId}
+        AND is_hidden IS NOT TRUE
+        AND LOWER(type) LIKE '%partner%'
+        AND LOWER(type) NOT LIKE '%debt%'
+      LIMIT 1
+    `;
+    if (partnerRows.length === 0) {
+      return { error: 'Selected Partner Account was not found.' };
+    }
+    linkedPartnerId = candidateId;
+  }
+
+  const bankCategory = isBankType ? normalizeBankCategory(data.bankCategory) : null;
+  const isFixed = bankCategory === 'fixed';
+  const fdFrequency = isFixed ? normalizeFdFrequency(data.fdFrequency) : null;
+  const fdRenewalMonth = isFixed && data.fdRenewalMonth != null && data.fdRenewalMonth >= 1 && data.fdRenewalMonth <= 12 ? Math.floor(Number(data.fdRenewalMonth)) : null;
+  const fdRenewalYear = isFixed && data.fdRenewalYear != null && data.fdRenewalYear >= 2000 && data.fdRenewalYear <= 2100 ? Math.floor(Number(data.fdRenewalYear)) : null;
 
   // 1. Insert account record
   const inserted = await sql`
-    INSERT INTO accounts (name, owner_name, type, bank_name, account_number, branch, initial_balance, tenant_id)
-    VALUES (${data.name}, ${data.ownerName || null}, ${data.type}, ${data.bankName || null}, ${data.accountNumber || null}, ${data.branch || null}, ${data.initialBalance || 0}, ${tenantId})
+    INSERT INTO accounts (name, owner_name, type, bank_name, account_number, branch, initial_balance, bank_category, fd_frequency, fd_renewal_month, fd_renewal_year, linked_partner_id, tenant_id)
+    VALUES (${data.name}, ${data.ownerName || null}, ${data.type}, ${data.bankName || null}, ${data.accountNumber || null}, ${data.branch || null}, ${data.initialBalance || 0}, ${bankCategory}, ${fdFrequency}, ${fdRenewalMonth}, ${fdRenewalYear}, ${linkedPartnerId}, ${tenantId})
     RETURNING id
   `;
   const newId = inserted[0]?.id;
@@ -205,11 +260,13 @@ export async function createAccount(data: { name: string; ownerName?: string; ty
   await logSystemAction(`Created account "${data.name}"`);
 }
 
-export async function updateAccount(id: number, data: { name: string; ownerName?: string; type: string; bankName?: string; accountNumber?: string; branch?: string; initialBalance?: number; }) {
+export async function updateAccount(id: number, data: { name: string; ownerName?: string; type: string; bankName?: string; accountNumber?: string; branch?: string; initialBalance?: number; bankCategory?: string; fdFrequency?: string; fdRenewalMonth?: number | null; fdRenewalYear?: number | null; linkedPartnerId?: number | null; }) {
   const { error: rbacError } = await requirePermission('accounts', 'update');
   if (rbacError) throw new Error(rbacError);
 
   const typeLower = String(data.type || '').toLowerCase();
+  const isBankType = typeLower === 'bank' || typeLower === 'bank account';
+  const isPartnerDebtType = typeLower.includes('partner') && (typeLower.includes('debt') || typeLower.includes('loan'));
   const isDebtType = !typeLower.includes('partner') && (typeLower.includes('debt') || typeLower.includes('loan'));
   if (isDebtType) {
     const { getTenantPlan } = await import("./plan");
@@ -221,9 +278,35 @@ export async function updateAccount(id: number, data: { name: string; ownerName?
 
   const tenantId = await getTenantId();
 
-  // Ensure owner_name columns exist
-  await sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS owner_name TEXT`.catch(() => {});
-  await sql`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS owner_name_enc TEXT`.catch(() => {});
+  // Ensure owner_name and bank category / FD columns exist
+  await ensureBankCategoryColumns();
+
+  let linkedPartnerId: number | null = null;
+  if (isPartnerDebtType) {
+    const candidateId = Number(data.linkedPartnerId);
+    if (!Number.isFinite(candidateId) || candidateId <= 0 || candidateId === id) {
+      return { error: 'Partner Debt accounts must be linked to a Partner Account.' };
+    }
+    const partnerRows = await sql`
+      SELECT id FROM accounts
+      WHERE id = ${candidateId}
+        AND tenant_id = ${tenantId}
+        AND is_hidden IS NOT TRUE
+        AND LOWER(type) LIKE '%partner%'
+        AND LOWER(type) NOT LIKE '%debt%'
+      LIMIT 1
+    `;
+    if (partnerRows.length === 0) {
+      return { error: 'Selected Partner Account was not found.' };
+    }
+    linkedPartnerId = candidateId;
+  }
+
+  const bankCategory = isBankType ? normalizeBankCategory(data.bankCategory) : null;
+  const isFixed = bankCategory === 'fixed';
+  const fdFrequency = isFixed ? normalizeFdFrequency(data.fdFrequency) : null;
+  const fdRenewalMonth = isFixed && data.fdRenewalMonth != null && data.fdRenewalMonth >= 1 && data.fdRenewalMonth <= 12 ? Math.floor(Number(data.fdRenewalMonth)) : null;
+  const fdRenewalYear = isFixed && data.fdRenewalYear != null && data.fdRenewalYear >= 2000 && data.fdRenewalYear <= 2100 ? Math.floor(Number(data.fdRenewalYear)) : null;
 
   const encAcc = data.accountNumber ? encryptField(data.accountNumber, { tenantId, table: "accounts", column: "account_number", recordId: id }) : null;
   const bidxAcc = data.accountNumber ? blindIndex(data.accountNumber, tenantId) : null;
@@ -243,6 +326,11 @@ export async function updateAccount(id: number, data: { name: string; ownerName?
         branch = ${data.branch || null},
         branch_enc = ${encBranch},
         initial_balance = ${data.initialBalance != null ? data.initialBalance : 0},
+        bank_category = ${bankCategory},
+        fd_frequency = ${fdFrequency},
+        fd_renewal_month = ${fdRenewalMonth},
+        fd_renewal_year = ${fdRenewalYear},
+        linked_partner_id = ${linkedPartnerId},
         updated_at = NOW()
     WHERE id = ${id} AND tenant_id = ${tenantId}
   `;

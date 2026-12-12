@@ -40,6 +40,7 @@ import { AppLockProvider, useAppLock, LockScreen } from "./components/AppLockPro
 import { PrivacyBlurToggle } from "./components/PrivacyBlurToggle";
 import { ChristmasSnowfall, ChristmasTitleHat, useSeasonalChristmasEnabled } from "./components/ChristmasSnowfall";
 import { NotificationScheduler } from "./components/NotificationScheduler";
+import { BankInterestModal } from "./components/BankInterestModal";
 import { UpgradeModal } from "./components/UpgradeModal";
 import ClientAvatar from "@/components/ClientAvatar";
 import { TenantLogo } from "@/components/TenantLogo";
@@ -307,6 +308,7 @@ function LayoutContent({ children }) {
         <PlanLockProvider>
           <ChristmasSnowfall />
           <NotificationScheduler />
+          <BankInterestModal disabled={Boolean(showMaintenanceScreen || isTeamLocked)} />
           <div className={`min-h-screen bg-background text-foreground font-sans antialiased${showMaintenanceScreen ? " pointer-events-none select-none" : ""}`}>
             {!isLocked && !showMaintenanceScreen && (
               <Sidebar

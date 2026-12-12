@@ -89,7 +89,18 @@ export default function DashboardPage() {
       }
     }
     load();
-    return () => { cancelled = true; };
+    const handleInterestRecorded = () => {
+      getDashboardData(startDate, endDate)
+        .then((res) => {
+          if (!cancelled) setData(res);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener("bank-interest:recorded", handleInterestRecorded);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("bank-interest:recorded", handleInterestRecorded);
+    };
   }, [startDate, endDate]);
 
   if (!loading && data?._redirectTo) {

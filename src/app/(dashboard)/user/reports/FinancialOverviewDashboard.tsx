@@ -468,20 +468,42 @@ export default function FinancialOverviewDashboard({
       normalizedType.includes("personal");
     const showProfitShare = !isSingleOwnerOrHidden;
 
-    // Only Partner accounts count toward Profit Share (Debt Given / Debt Taken are NOT partner accounts)
-    const partnerAccounts = (accounts || []).filter((acc) => {
+    // Separate normal Partner Accounts (capital / business owes partner) from Partner Debt accounts
+    const normalPartnerAccounts = (accounts || []).filter((acc) => {
       const t = String(acc.type || "").toLowerCase();
-      return t.includes("partner");
+      return t.includes("partner") && !t.includes("debt") && !t.includes("loan");
     });
 
-    const grouped = new Map<string, { name: string; netBalance: number }>();
-    for (const acc of partnerAccounts) {
+    const partnerDebtAccounts = (accounts || []).filter((acc) => {
+      const t = String(acc.type || "").toLowerCase();
+      return t.includes("partner") && (t.includes("debt") || t.includes("loan"));
+    });
+
+    const grouped = new Map<string, { name: string; capital: number; debt: number }>();
+    const accountIdToGroupKey = new Map<number, string>();
+
+    for (const acc of normalPartnerAccounts) {
       const rawName = (acc.ownerName || acc.name || "Partner").trim();
       const key = rawName.toLowerCase();
       const balance = Number(acc.currentBalance ?? acc.balance ?? 0);
-      const existing = grouped.get(key) || { name: rawName, netBalance: 0 };
-      existing.netBalance += balance;
+      const existing = grouped.get(key) || { name: rawName, capital: 0, debt: 0 };
+      // Normal partner account balance represents capital / owed to partner, never partner debt
+      existing.capital += Math.abs(balance);
       grouped.set(key, existing);
+      if (acc.id != null) {
+        accountIdToGroupKey.set(Number(acc.id), key);
+      }
+    }
+
+    for (const debtAcc of partnerDebtAccounts) {
+      const debtAmount = Math.max(0, Number(debtAcc.currentBalance ?? debtAcc.balance ?? 0));
+      if (debtAmount <= 0) continue;
+
+      const linkedId = debtAcc.linkedPartnerId != null ? Number(debtAcc.linkedPartnerId) : null;
+      const targetKey = linkedId != null ? accountIdToGroupKey.get(linkedId) : undefined;
+      if (targetKey && grouped.has(targetKey)) {
+        grouped.get(targetKey)!.debt += debtAmount;
+      }
     }
 
     type ShareRow = {
@@ -500,9 +522,8 @@ export default function FinancialOverviewDashboard({
       const entries = Array.from(grouped.values());
       const perShare = companyProfit / entries.length;
       rows = entries.map((entry) => {
-        // Positive balance = Capital, negative balance = Debt
-        const capital = entry.netBalance > 0 ? entry.netBalance : 0;
-        const debt = entry.netBalance < 0 ? Math.abs(entry.netBalance) : 0;
+        const capital = entry.capital;
+        const debt = entry.debt;
         const remaining = perShare - debt;
         const debtPct =
           perShare > 0
@@ -1001,7 +1022,9 @@ export default function FinancialOverviewDashboard({
             <div className="bg-black/[0.03] dark:bg-white/[0.04] border border-dashed border-border rounded-2xl px-3.5 py-4 text-center">
               <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
                 Add a <span className="font-semibold text-foreground">Partner Account</span> in
-                Accounts to track profit share (+ Capital / - Debt).
+                Accounts to track profit share, and link{" "}
+                <span className="font-semibold text-foreground">Partner Debt</span> accounts to
+                deduct partner debts.
               </p>
             </div>
           )}

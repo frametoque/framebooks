@@ -182,6 +182,11 @@ export default function IncomePage() {
         window.dispatchEvent(new CustomEvent('upgrade-modal:open', { detail: status.error }));
       }
     });
+    const handleInterestRecorded = () => loadData(false);
+    window.addEventListener("bank-interest:recorded", handleInterestRecorded);
+    return () => {
+      window.removeEventListener("bank-interest:recorded", handleInterestRecorded);
+    };
   }, [startDate, endDate]);
 
   const openNew = () => {

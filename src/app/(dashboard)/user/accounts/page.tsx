@@ -36,7 +36,23 @@ export default function AccountsPage() {
   const [editingTransferId, setEditingTransferId] = useState<number | null>(null);
   const [activeFilter, setActiveFilter] = useState<"all" | "bank" | "cash" | "debt" | "partner">("all");
   
-  const [formData, setFormData] = useState({ name: "", ownerName: "", type: "Cash Account", bankName: "", accountNumber: "", branch: "", initialBalance: 0 });
+  const currentYear = new Date().getFullYear();
+  const currentMonth = new Date().getMonth() + 1;
+  const defaultFormData = {
+    name: "",
+    ownerName: "",
+    type: "Cash Account",
+    bankName: "",
+    accountNumber: "",
+    branch: "",
+    initialBalance: 0,
+    bankCategory: "savings",
+    fdFrequency: "monthly",
+    fdRenewalMonth: currentMonth,
+    fdRenewalYear: currentYear,
+    linkedPartnerId: null as number | null,
+  };
+  const [formData, setFormData] = useState(defaultFormData);
   const [transferData, setTransferData] = useState({ date: new Date().toISOString().split("T")[0], sourceAccountId: 0, destinationAccountId: 0, amount: 0, description: "" });
   const [copiedId, setCopiedId] = useState<number | null>(null);
 
@@ -59,7 +75,7 @@ export default function AccountsPage() {
   const handleOpenCreate = (defaultType = "Cash Account") => {
     setEditingId(null);
     const resolvedType = defaultType === "Debt Account" ? "Debt Given" : defaultType;
-    setFormData({ name: "", ownerName: "", type: resolvedType, bankName: "", accountNumber: "", branch: "", initialBalance: 0 });
+    setFormData({ ...defaultFormData, type: resolvedType });
     setShowCreate(true);
   };
 
@@ -72,11 +88,14 @@ export default function AccountsPage() {
     });
     const handleCreate = () => handleOpenCreate("Cash Account");
     const handleTransfer = () => setShowTransfer(true);
+    const handleInterestRecorded = () => load(false);
     window.addEventListener("accounts:open-create", handleCreate);
     window.addEventListener("accounts:open-transfer", handleTransfer);
+    window.addEventListener("bank-interest:recorded", handleInterestRecorded);
     return () => {
       window.removeEventListener("accounts:open-create", handleCreate);
       window.removeEventListener("accounts:open-transfer", handleTransfer);
+      window.removeEventListener("bank-interest:recorded", handleInterestRecorded);
     };
   }, []);
 
@@ -93,6 +112,10 @@ export default function AccountsPage() {
   };
 
   const handleSave = async () => {
+    if (isPartnerDebt(formData.type) && !formData.linkedPartnerId) {
+      alert("Please select a Partner Account to link this Partner Debt account to.");
+      return;
+    }
     if (isDebt(formData.type) && !isProPlus) {
       window.dispatchEvent(
         new CustomEvent('upgrade-modal:open', {
@@ -119,7 +142,7 @@ export default function AccountsPage() {
       }
       setShowCreate(false);
       setEditingId(null);
-      setFormData({ name: "", ownerName: "", type: "Cash Account", bankName: "", accountNumber: "", branch: "", initialBalance: 0 });
+      setFormData(defaultFormData);
       load();
     } catch (e: any) {
       if (e?.message?.includes("LIMIT_EXCEEDED") || e?.message?.includes("PRO_PLUS_REQUIRED")) {
@@ -179,6 +202,15 @@ export default function AccountsPage() {
     return t.includes("partner");
   };
 
+  const isPartnerDebt = (type?: string) => {
+    const t = String(type || "").trim().toLowerCase();
+    return t.includes("partner") && (t.includes("debt") || t.includes("loan"));
+  };
+
+  const isNormalPartner = (type?: string) => {
+    return isPartner(type) && !isPartnerDebt(type);
+  };
+
   const isDebt = (type?: string) => {
     const t = String(type || "").trim().toLowerCase();
     return !isPartner(t) && (t.includes("debt") || t.includes("loan"));
@@ -203,19 +235,26 @@ export default function AccountsPage() {
     setFormData({
       name: acc.name,
       ownerName: acc.ownerName || "",
-      type: isPartner(acc.type)
-        ? "Partner Account"
-        : isDebtTaken(acc.type)
-          ? "Debt Taken"
-          : isDebt(acc.type)
-            ? "Debt Given"
-            : isBank(acc.type)
-              ? "Bank Account"
-              : "Cash Account",
+      type: isPartnerDebt(acc.type)
+        ? "Partner Debt"
+        : isPartner(acc.type)
+          ? "Partner Account"
+          : isDebtTaken(acc.type)
+            ? "Debt Taken"
+            : isDebt(acc.type)
+              ? "Debt Given"
+              : isBank(acc.type)
+                ? "Bank Account"
+                : "Cash Account",
       bankName: acc.bankName || "",
       accountNumber: acc.accountNumber || "",
       branch: acc.branch || "",
       initialBalance: acc.initialBalance || 0,
+      bankCategory: acc.bankCategory || "savings",
+      fdFrequency: acc.fdFrequency || "monthly",
+      fdRenewalMonth: acc.fdRenewalMonth ?? currentMonth,
+      fdRenewalYear: acc.fdRenewalYear ?? currentYear,
+      linkedPartnerId: acc.linkedPartnerId ?? null,
     });
     setShowCreate(true);
   };
@@ -473,8 +512,11 @@ export default function AccountsPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
         {filteredAccounts.map(acc => {
-          const partner = isPartner(acc.type);
-          const partnerIsDebt = partner && Number(acc.currentBalance || 0) < 0;
+          const partner = isNormalPartner(acc.type);
+          const partnerDebt = isPartnerDebt(acc.type);
+          const linkedPartner = partnerDebt && acc.linkedPartnerId
+            ? accounts.find((a) => a.id === acc.linkedPartnerId)
+            : null;
           const debt = isDebt(acc.type);
           const debtTaken = isDebtTaken(acc.type);
           const bank = isBank(acc.type);
@@ -483,45 +525,71 @@ export default function AccountsPage() {
               <div className="flex justify-between items-start mb-6">
                 <div className="flex gap-4">
                   <div className={`p-3 rounded-2xl ${
-                    partner
-                      ? partnerIsDebt
-                        ? 'bg-rose-100/70 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400'
-                        : 'bg-teal-100/70 text-teal-700 dark:bg-teal-500/10 dark:text-teal-400'
-                      : debtTaken
-                        ? 'bg-purple-100/70 text-purple-700 dark:bg-purple-500/10 dark:text-purple-400'
-                        : debt
-                          ? 'bg-amber-100/70 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400'
-                          : bank 
-                            ? 'bg-emerald-100/70 text-emerald-700 dark:bg-green-500/10 dark:text-green-400' 
-                            : 'bg-blue-100/70 text-blue-700 dark:bg-blue-500/10 dark:text-blue-400'
+                    partnerDebt
+                      ? 'bg-rose-100/70 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400'
+                      : partner
+                        ? 'bg-teal-100/70 text-teal-700 dark:bg-teal-500/10 dark:text-teal-400'
+                        : debtTaken
+                          ? 'bg-purple-100/70 text-purple-700 dark:bg-purple-500/10 dark:text-purple-400'
+                          : debt
+                            ? 'bg-amber-100/70 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400'
+                            : bank 
+                              ? 'bg-emerald-100/70 text-emerald-700 dark:bg-green-500/10 dark:text-green-400' 
+                              : 'bg-blue-100/70 text-blue-700 dark:bg-blue-500/10 dark:text-blue-400'
                   }`}>
-                    {partner ? <Users className="w-5 h-5"/> : debt ? <MdHandshake className="w-5 h-5"/> : bank ? <MdAccountBalance className="w-5 h-5"/> : <MdAccountBalanceWallet className="w-5 h-5"/>}
+                    {partnerDebt ? <MdHandshake className="w-5 h-5"/> : partner ? <Users className="w-5 h-5"/> : debt ? <MdHandshake className="w-5 h-5"/> : bank ? <MdAccountBalance className="w-5 h-5"/> : <MdAccountBalanceWallet className="w-5 h-5"/>}
                   </div>
                   <div>
                     <h3 className="font-semibold text-lg text-foreground">
                       {acc.name}
                     </h3>
-                    <div className="flex items-center gap-2 mt-0.5">
+                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                       <p className="text-xs text-gray-500 dark:text-gray-400 capitalize">
-                        {partner
-                          ? Number(acc.currentBalance || 0) < 0
-                            ? 'Partner Account • Debt'
-                            : Number(acc.currentBalance || 0) > 0
-                              ? 'Partner Account • Capital'
-                              : 'Partner Account'
-                          : debtTaken
-                            ? 'Debt Taken (Payable)'
-                            : debt
-                              ? 'Debt Given (Receivable)'
-                              : bank
-                                ? 'Bank Account'
-                                : 'Cash Account'}
+                        {partnerDebt
+                          ? 'Partner Debt'
+                          : partner
+                            ? 'Partner Account'
+                            : debtTaken
+                              ? 'Debt Taken (Payable)'
+                              : debt
+                                ? 'Debt Given (Receivable)'
+                                : bank
+                                  ? 'Bank Account'
+                                  : 'Cash Account'}
                       </p>
                       {partner && acc.ownerName && (
                         <span className="text-[10px] px-2 py-0.5 rounded-full bg-black/5 dark:bg-white/10 text-gray-600 dark:text-gray-300 font-medium">
                           {acc.ownerName}
                         </span>
                       )}
+                      {partnerDebt && linkedPartner && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-700 dark:text-rose-300 font-medium">
+                          Linked: {linkedPartner.ownerName || linkedPartner.name}
+                        </span>
+                      )}
+                      {bank && (() => {
+                        const cat = acc.bankCategory || "savings";
+                        const label =
+                          cat === "current"
+                            ? "Current"
+                            : cat === "fixed"
+                              ? "Fixed Deposit"
+                              : cat === "money_market"
+                                ? "Money Market"
+                                : "Savings";
+                        const monthsShort = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+                        const renewalText =
+                          cat === "fixed" && acc.fdRenewalMonth && acc.fdRenewalYear
+                            ? ` | ${acc.fdFrequency === "yearly" ? "Yearly" : "Monthly"} (${monthsShort[acc.fdRenewalMonth - 1]} ${acc.fdRenewalYear})`
+                            : cat === "fixed"
+                              ? ` | ${acc.fdFrequency === "yearly" ? "Yearly" : "Monthly"}`
+                              : "";
+                        return (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium">
+                            {label}{renewalText}
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>
@@ -555,13 +623,13 @@ export default function AccountsPage() {
                 </div>
               </div>
 
-              {debt && acc.branch && (
+              {(debt || partnerDebt) && acc.branch && (
                 <div className="text-xs text-gray-500 dark:text-gray-400 mb-6 space-y-1">
                   <p>Terms: <span className="text-foreground font-medium">{acc.branch}</span></p>
                 </div>
               )}
 
-              {debt && role !== 'Viewer' && (
+              {(debt || partnerDebt) && role !== 'Viewer' && (
                 <div className="flex items-center gap-2 mb-4">
                   {debtTaken ? (
                     <>
@@ -738,20 +806,24 @@ export default function AccountsPage() {
           <div className="bg-card border border-border rounded-3xl p-6 w-full max-w-3xl lg:max-w-4xl max-h-[92vh] shadow-2xl overflow-hidden flex flex-col">
             <h2 className="text-xl font-semibold mb-6 text-foreground shrink-0">
               {editingId
-                ? isPartner(formData.type)
-                  ? "Edit Partner Account"
-                  : isDebtTaken(formData.type)
-                    ? "Edit Debt Taken Account"
-                    : isDebt(formData.type)
-                      ? "Edit Debt Given Account"
-                      : "Edit Account"
-                : isPartner(formData.type)
-                  ? "Create Partner Account"
-                  : isDebtTaken(formData.type)
-                    ? "Create Debt Taken Account"
-                    : isDebt(formData.type)
-                      ? "Create Debt Given Account"
-                      : "Create Account"}
+                ? isPartnerDebt(formData.type)
+                  ? "Edit Partner Debt Account"
+                  : isPartner(formData.type)
+                    ? "Edit Partner Account"
+                    : isDebtTaken(formData.type)
+                      ? "Edit Debt Taken Account"
+                      : isDebt(formData.type)
+                        ? "Edit Debt Given Account"
+                        : "Edit Account"
+                : isPartnerDebt(formData.type)
+                  ? "Create Partner Debt Account"
+                  : isPartner(formData.type)
+                    ? "Create Partner Account"
+                    : isDebtTaken(formData.type)
+                      ? "Create Debt Taken Account"
+                      : isDebt(formData.type)
+                        ? "Create Debt Given Account"
+                        : "Create Account"}
             </h2>
             <div className="overflow-y-auto flex-1">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -789,19 +861,24 @@ export default function AccountsPage() {
                         Debt Taken (Borrowed from others / Payable){!isProPlus ? ' (Pro Plus only)' : ''}
                       </option>
                       <option value="Partner Account" className="bg-card text-foreground">
-                        Partner Account (+ Capital / - Debt)
+                        Partner Account
+                      </option>
+                      <option value="Partner Debt" className="bg-card text-foreground">
+                        Partner Debt Account
                       </option>
                     </select>
                   </div>
                   <div>
                     <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">
-                      {isPartner(formData.type)
-                        ? "Initial Balance (LKR): + Capital / - Debt"
-                        : isDebtTaken(formData.type)
-                          ? "Initial Outstanding Debt Owed (LKR)"
-                          : isDebt(formData.type)
-                            ? "Initial Outstanding Debt Receivable (LKR)"
-                            : "Initial Balance (LKR)"}
+                      {isPartnerDebt(formData.type)
+                        ? "Initial Partner Debt (LKR)"
+                        : isPartner(formData.type)
+                          ? "Initial Balance (LKR)"
+                          : isDebtTaken(formData.type)
+                            ? "Initial Outstanding Debt Owed (LKR)"
+                            : isDebt(formData.type)
+                              ? "Initial Outstanding Debt Receivable (LKR)"
+                              : "Initial Balance (LKR)"}
                     </label>
                     <input
                       type="number"
@@ -815,7 +892,47 @@ export default function AccountsPage() {
 
                 {/* Right Column */}
                 <div className="space-y-4">
-                  {isPartner(formData.type) ? (
+                  {isPartnerDebt(formData.type) ? (
+                    <>
+                      <div>
+                        <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">
+                          Linked Partner Account <span className="text-rose-500">*</span>
+                        </label>
+                        {accounts.filter(a => isNormalPartner(a.type) && a.id !== editingId).length === 0 ? (
+                          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-600 dark:text-amber-300">
+                            No Partner Account found. Create a Partner Account first to link this Partner Debt account.
+                          </div>
+                        ) : (
+                          <select
+                            value={formData.linkedPartnerId ?? ""}
+                            onChange={e => setFormData({ ...formData, linkedPartnerId: e.target.value ? Number(e.target.value) : null })}
+                            className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-foreground outline-none focus:border-brand-500 shadow-2xs"
+                          >
+                            <option value="" className="bg-card text-foreground">Select a Partner Account...</option>
+                            {accounts
+                              .filter(a => isNormalPartner(a.type) && a.id !== editingId)
+                              .map(p => (
+                                <option key={p.id} value={p.id} className="bg-card text-foreground">
+                                  {p.name}{p.ownerName ? ` (${p.ownerName})` : ""}
+                                </option>
+                              ))}
+                          </select>
+                        )}
+                        <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
+                          Debt recorded in this account is deducted from the linked partner&apos;s profit share in Reports.
+                        </p>
+                      </div>
+                      <div>
+                        <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Terms / Notes</label>
+                        <textarea
+                          rows={4}
+                          value={formData.branch}
+                          onChange={e => setFormData({ ...formData, branch: e.target.value })}
+                          className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-foreground outline-none focus:border-brand-500 shadow-2xs resize-none"
+                        />
+                      </div>
+                    </>
+                  ) : isPartner(formData.type) ? (
                     <>
                       <div>
                         <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Partner Name</label>
@@ -823,11 +940,10 @@ export default function AccountsPage() {
                           type="text"
                           value={formData.ownerName}
                           onChange={e => setFormData({...formData, ownerName: e.target.value})}
-                          placeholder="e.g. Nelitha"
                           className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-foreground outline-none focus:border-brand-500 shadow-2xs"
                         />
                         <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
-                          Positive balance counts as Capital, negative balance counts as Debt in Profit Share.
+                          Tracks partner capital and amounts owed by the business to this partner.
                         </p>
                       </div>
                       <div>
@@ -852,6 +968,64 @@ export default function AccountsPage() {
                     </div>
                   ) : isBank(formData.type) ? (
                     <>
+                      <div>
+                        <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Bank Account Category</label>
+                        <select
+                          value={formData.bankCategory}
+                          onChange={e => setFormData({ ...formData, bankCategory: e.target.value })}
+                          className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-foreground outline-none focus:border-brand-500 shadow-2xs"
+                        >
+                          <option value="savings" className="bg-card text-foreground">Savings</option>
+                          <option value="current" className="bg-card text-foreground">Current</option>
+                          <option value="fixed" className="bg-card text-foreground">Fixed Deposit (FD)</option>
+                          <option value="money_market" className="bg-card text-foreground">Money Market</option>
+                        </select>
+                      </div>
+                      {formData.bankCategory === "fixed" && (
+                        <div className="p-3.5 rounded-2xl border border-border bg-black/[0.02] dark:bg-white/[0.03] space-y-3">
+                          <div>
+                            <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1 block">FD Interest Frequency</label>
+                            <select
+                              value={formData.fdFrequency}
+                              onChange={e => setFormData({ ...formData, fdFrequency: e.target.value })}
+                              className="w-full bg-card border border-border rounded-xl px-3.5 py-2 text-sm text-foreground outline-none focus:border-brand-500"
+                            >
+                              <option value="monthly" className="bg-card text-foreground">Monthly</option>
+                              <option value="yearly" className="bg-card text-foreground">Yearly</option>
+                            </select>
+                          </div>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Renewal Month</label>
+                              <select
+                                value={formData.fdRenewalMonth}
+                                onChange={e => setFormData({ ...formData, fdRenewalMonth: Number(e.target.value) })}
+                                className="w-full bg-card border border-border rounded-xl px-3.5 py-2 text-sm text-foreground outline-none focus:border-brand-500"
+                              >
+                                {[
+                                  "January", "February", "March", "April", "May", "June",
+                                  "July", "August", "September", "October", "November", "December",
+                                ].map((m, idx) => (
+                                  <option key={m} value={idx + 1} className="bg-card text-foreground">
+                                    {m}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Renewal Year</label>
+                              <input
+                                type="number"
+                                min={2000}
+                                max={2100}
+                                value={formData.fdRenewalYear}
+                                onChange={e => setFormData({ ...formData, fdRenewalYear: Number(e.target.value) || currentYear })}
+                                className="w-full bg-card border border-border rounded-xl px-3.5 py-2 text-sm text-foreground outline-none focus:border-brand-500"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
                       <div>
                         <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Account Owner Name</label>
                         <input
@@ -885,7 +1059,7 @@ export default function AccountsPage() {
               </div>
             </div>
             <div className="flex gap-4 mt-6 pt-4 border-t border-border shrink-0">
-              <button onClick={() => { setShowCreate(false); setEditingId(null); setFormData({ name: "", ownerName: "", type: "Cash Account", bankName: "", accountNumber: "", branch: "", initialBalance: 0 }); }} className="flex-1 px-4 py-2.5 rounded-xl border border-border text-gray-700 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-card transition-colors">Cancel</button>
+              <button onClick={() => { setShowCreate(false); setEditingId(null); setFormData(defaultFormData); }} className="flex-1 px-4 py-2.5 rounded-xl border border-border text-gray-700 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-card transition-colors">Cancel</button>
               <button onClick={handleSave} className="flex-1 px-4 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-400 text-brand-950 font-bold transition-colors shadow-xs">Save Account</button>
             </div>
           </div>
@@ -922,7 +1096,7 @@ export default function AccountsPage() {
                       <option value={0} className="bg-card text-foreground">Select Source Account</option>
                       {accounts.map(a => (
                         <option key={a.id} value={a.id} className="bg-card text-foreground">
-                          {a.name} [{isPartner(a.type) ? 'Partner Account' : isDebtTaken(a.type) ? 'Debt Taken' : isDebt(a.type) ? 'Debt Given' : isBank(a.type) ? 'Bank' : 'Cash'}] ({formatLKR(a.currentBalance)})
+                          {a.name} [{isPartnerDebt(a.type) ? 'Partner Debt' : isPartner(a.type) ? 'Partner Account' : isDebtTaken(a.type) ? 'Debt Taken' : isDebt(a.type) ? 'Debt Given' : isBank(a.type) ? 'Bank' : 'Cash'}] ({formatLKR(a.currentBalance)})
                         </option>
                       ))}
                     </select>
@@ -933,7 +1107,7 @@ export default function AccountsPage() {
                       <option value={0} className="bg-card text-foreground">Select Destination Account</option>
                       {accounts.map(a => (
                         <option key={a.id} value={a.id} className="bg-card text-foreground">
-                          {a.name} [{isPartner(a.type) ? 'Partner Account' : isDebtTaken(a.type) ? 'Debt Taken' : isDebt(a.type) ? 'Debt Given' : isBank(a.type) ? 'Bank' : 'Cash'}] ({formatLKR(a.currentBalance)})
+                          {a.name} [{isPartnerDebt(a.type) ? 'Partner Debt' : isPartner(a.type) ? 'Partner Account' : isDebtTaken(a.type) ? 'Debt Taken' : isDebt(a.type) ? 'Debt Given' : isBank(a.type) ? 'Bank' : 'Cash'}] ({formatLKR(a.currentBalance)})
                         </option>
                       ))}
                     </select>
