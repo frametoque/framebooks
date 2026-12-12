@@ -37,12 +37,23 @@ const formatLKR = (amount: number | null | undefined): string => {
   return `${num} LKR`;
 };
 
+const formatCurrencyLKRDecimals = (amount: number | null | undefined): string => {
+  if (amount === null || amount === undefined || isNaN(amount)) return "LKR 0.00";
+  const sign = amount < 0 ? "-" : "";
+  const num = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.abs(amount));
+  return `${sign}LKR ${num}`;
+};
+
 interface FinancialOverviewDashboardProps {
   data: {
     totalIncome: number;
     totalExpenses: number;
     netProfit: number;
     profitMargin: string | number;
+    businessType?: string | null;
     incomeByService: Array<{ name: string; value: number }>;
     expensesBreakdown: Array<{ name: string; value: number }>;
     journalEntries: Array<{
@@ -66,6 +77,7 @@ interface FinancialOverviewDashboardProps {
   accounts: Array<{
     id: number;
     name: string;
+    ownerName?: string;
     type: string;
     currentBalance?: number;
     balance?: number;
@@ -117,27 +129,10 @@ export default function FinancialOverviewDashboard({
 
   // --- 2. Hero Chart State & Processing ---
   type HeroViewMode = "money_in_out" | "profit_margin" | "total_savings";
-  type Granularity = "auto" | "month" | "week" | "day";
+  type Granularity = "month" | "week" | "day";
 
   const [heroViewMode, setHeroViewMode] = useState<HeroViewMode>("money_in_out");
-  const [granularity, setGranularity] = useState<Granularity>("auto");
-
-  // Determine active granularity if auto
-  const resolvedGranularity = useMemo(() => {
-    if (granularity !== "auto") return granularity;
-    const entries = data?.journalEntries || [];
-    if (entries.length === 0) return "month";
-    const dates = entries
-      .map((e) => new Date(e.date).getTime())
-      .filter((t) => !isNaN(t));
-    if (dates.length === 0) return "month";
-    const minDate = Math.min(...dates);
-    const maxDate = Math.max(...dates);
-    const spanDays = (maxDate - minDate) / (1000 * 60 * 60 * 24);
-    if (spanDays > 120) return "month";
-    if (spanDays > 28) return "week";
-    return "day";
-  }, [granularity, data?.journalEntries]);
+  const [granularity, setGranularity] = useState<Granularity>("month");
 
   // Group journal entries for hero chart
   const heroChartData = useMemo(() => {
@@ -157,12 +152,12 @@ export default function FinancialOverviewDashboard({
       let key = "";
       let label = "";
 
-      if (resolvedGranularity === "month") {
+      if (granularity === "month") {
         const year = d.getFullYear();
         const month = String(d.getMonth() + 1).padStart(2, "0");
         key = `${year}-${month}`;
         label = d.toLocaleDateString("en-US", { month: "short" }) + " " + String(year).slice(2);
-      } else if (resolvedGranularity === "week") {
+      } else if (granularity === "week") {
         const day = d.getDay();
         const diff = d.getDate() - day + (day === 0 ? -6 : 1);
         const monday = new Date(d);
@@ -227,7 +222,7 @@ export default function FinancialOverviewDashboard({
           cumulativeSavings: runningSavings,
         };
       });
-  }, [data?.journalEntries, resolvedGranularity, totalIncome, totalExpenses]);
+  }, [data?.journalEntries, granularity, totalIncome, totalExpenses]);
 
   // Highlight Insights Footer calculations
   const heroInsights = useMemo(() => {
@@ -456,12 +451,128 @@ export default function FinancialOverviewDashboard({
     };
   }, [data?.journalEntries, totalIncome, totalExpenses, accounts]);
 
+  // --- 6. Profit Share Calculation (hidden for single-owner/personal/sole/freelance types; uses Partner accounts only) ---
+  const profitShareData = useMemo(() => {
+    const companyProfit = Number(netProfit || 0);
+    const businessType = (data?.businessType || "").trim();
+    const normalizedType = businessType.toLowerCase();
+    const isSingleOwnerOrHidden =
+      !normalizedType ||
+      normalizedType.includes("sole") ||
+      normalizedType.includes("freelanc") ||
+      normalizedType.includes("individual") ||
+      normalizedType.includes("personal");
+    const showProfitShare = !isSingleOwnerOrHidden;
+
+    // Only Partner accounts count toward Profit Share (Debt Given / Debt Taken are NOT partner accounts)
+    const partnerAccounts = (accounts || []).filter((acc) => {
+      const t = String(acc.type || "").toLowerCase();
+      return t.includes("partner");
+    });
+
+    const grouped = new Map<string, { name: string; netBalance: number }>();
+    for (const acc of partnerAccounts) {
+      const rawName = (acc.ownerName || acc.name || "Partner").trim();
+      const key = rawName.toLowerCase();
+      const balance = Number(acc.currentBalance ?? acc.balance ?? 0);
+      const existing = grouped.get(key) || { name: rawName, netBalance: 0 };
+      existing.netBalance += balance;
+      grouped.set(key, existing);
+    }
+
+    type ShareRow = {
+      name: string;
+      share: number;
+      capital: number;
+      debt: number;
+      remaining: number;
+      debtPct: number;
+    };
+
+    let rows: ShareRow[] = [];
+    let subLabel = "";
+
+    if (grouped.size > 0) {
+      const entries = Array.from(grouped.values());
+      const perShare = companyProfit / entries.length;
+      rows = entries.map((entry) => {
+        // Positive balance = Capital, negative balance = Debt
+        const capital = entry.netBalance > 0 ? entry.netBalance : 0;
+        const debt = entry.netBalance < 0 ? Math.abs(entry.netBalance) : 0;
+        const remaining = perShare - debt;
+        const debtPct =
+          perShare > 0
+            ? Math.min(100, Math.round((debt / perShare) * 100))
+            : debt > 0
+              ? 100
+              : 0;
+        return {
+          name: entry.name,
+          share: perShare,
+          capital,
+          debt,
+          remaining,
+          debtPct,
+        };
+      });
+      subLabel = `${formatCurrencyLKRDecimals(perShare)} each`;
+    } else {
+      subLabel = "No partner accounts yet";
+    }
+
+    const segments: Array<{ name: string; value: number; color: string }> = [];
+    for (const row of rows) {
+      const greenVal = Math.max(0, row.remaining);
+      const redVal =
+        row.share > 0
+          ? Math.max(0, Math.min(row.debt, row.share))
+          : Math.max(0, row.debt);
+      if (greenVal > 0) {
+        segments.push({
+          name: `${row.name} (Profit share)`,
+          value: greenVal,
+          color: "#10b981",
+        });
+      }
+      if (redVal > 0) {
+        segments.push({
+          name: `${row.name} (Debts)`,
+          value: redVal,
+          color: "#e11d48",
+        });
+      }
+    }
+
+    const hasData = segments.length > 0;
+    const chartSegments = hasData
+      ? segments
+      : [{ name: "No data", value: 1, color: "rgba(148, 163, 184, 0.2)" }];
+
+    return {
+      showProfitShare,
+      companyProfit,
+      businessType,
+      hasPartnerAccounts: grouped.size > 0,
+      subLabel,
+      rows,
+      chartSegments,
+      hasData,
+    };
+  }, [netProfit, data?.businessType, accounts]);
+
   return (
     <div className="space-y-6">
       {/* =========================================================================
-          Hero Chart: "Money Over Time"
+          Hero Chart: "Money Over Time" + "Profit Share"
           ========================================================================= */}
-      <div className="bg-card border border-border rounded-3xl p-6 shadow-xs space-y-6">
+      <div
+        className={
+          profitShareData.showProfitShare
+            ? "grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-4 lg:gap-6 items-stretch"
+            : ""
+        }
+      >
+      <div className="bg-card border border-border rounded-3xl p-6 shadow-xs space-y-6 min-w-0">
         {/* Header Controls */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <h2 className="text-base sm:text-lg font-bold text-foreground tracking-tight">Cash Over Time</h2>
@@ -518,7 +629,7 @@ export default function FinancialOverviewDashboard({
 
             {/* Granularity Switcher */}
             <div className="flex items-center bg-black/5 dark:bg-white/5 border border-border p-1 rounded-2xl">
-              {(["auto", "month", "week", "day"] as const).map((g) => (
+              {(["month", "week", "day"] as const).map((g) => (
                 <button
                   key={g}
                   onClick={() => setGranularity(g)}
@@ -533,7 +644,7 @@ export default function FinancialOverviewDashboard({
                       : undefined
                   }
                 >
-                  {g === "auto" ? "Auto (Month)" : g}
+                  {g}
                 </button>
               ))}
             </div>
@@ -766,6 +877,133 @@ export default function FinancialOverviewDashboard({
             <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">Normal profit rate</p>
           </div>
         </div>
+      </div>
+
+      {/* Profit Share Card (multi-owner / company business types only) */}
+      {profitShareData.showProfitShare && (
+      <div className="bg-card border border-border rounded-3xl p-6 shadow-xs flex flex-col justify-between gap-4 min-w-0">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base sm:text-lg font-bold text-foreground tracking-tight">
+            Profit Share
+          </h2>
+          {profitShareData.businessType && (
+            <span className="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-black/5 dark:bg-white/10 text-gray-600 dark:text-gray-300 truncate max-w-[140px]" title={profitShareData.businessType}>
+              {profitShareData.businessType}
+            </span>
+          )}
+        </div>
+
+        {/* Segmented Donut Chart */}
+        <div className="relative h-[220px] w-full flex items-center justify-center">
+          <ResponsiveContainer width="100%" height="100%">
+            <PieChart>
+              <Pie
+                data={profitShareData.chartSegments}
+                dataKey="value"
+                nameKey="name"
+                cx="50%"
+                cy="50%"
+                innerRadius={68}
+                outerRadius={90}
+                startAngle={90}
+                endAngle={-270}
+                paddingAngle={profitShareData.hasData && profitShareData.chartSegments.length > 1 ? 4 : 0}
+                stroke="none"
+                isAnimationActive={true}
+              >
+                {profitShareData.chartSegments.map((seg, idx) => (
+                  <Cell key={`ps-cell-${idx}`} fill={seg.color} />
+                ))}
+              </Pie>
+              {profitShareData.hasData && (
+                <Tooltip
+                  formatter={(value: any) => formatCurrencyLKRDecimals(Number(value))}
+                  contentStyle={{
+                    backgroundColor: "var(--card, #111)",
+                    borderColor: "var(--border, #333)",
+                    borderRadius: "12px",
+                    fontSize: "12px",
+                  }}
+                />
+              )}
+            </PieChart>
+          </ResponsiveContainer>
+          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-6">
+            <span className="text-[10px] font-semibold tracking-wider text-gray-500 dark:text-gray-400 uppercase">
+              Company Profit
+            </span>
+            <span className="text-base sm:text-lg font-bold text-foreground tracking-tight tabular-nums mt-0.5 leading-tight">
+              {formatCurrencyLKRDecimals(profitShareData.companyProfit)}
+            </span>
+            <span className="text-[11px] font-medium text-blue-600 dark:text-blue-400 mt-0.5 leading-tight truncate max-w-[140px]">
+              {profitShareData.subLabel}
+            </span>
+          </div>
+        </div>
+
+        {/* Legend */}
+        <div className="flex items-center justify-center gap-5 text-xs text-gray-600 dark:text-gray-400">
+          <div className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
+            <span>Profit share</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-600 inline-block" />
+            <span>Debts</span>
+          </div>
+        </div>
+
+        {/* Partner Breakdown List */}
+        <div className="space-y-2.5 max-h-[220px] overflow-y-auto pr-0.5">
+          {profitShareData.hasPartnerAccounts ? (
+            profitShareData.rows.map((row, idx) => (
+              <div
+                key={`${row.name}-${idx}`}
+                className="bg-black/[0.03] dark:bg-white/[0.04] border border-border/60 rounded-2xl px-3.5 py-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-foreground truncate" title={row.name}>
+                    {row.name}
+                  </span>
+                  <span className="text-xs font-bold text-rose-600 dark:text-rose-400 tabular-nums shrink-0">
+                    {row.debtPct}%
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 mt-1 text-[10px] tabular-nums">
+                  <span className="text-gray-500 dark:text-gray-400 truncate">
+                    {formatCurrencyLKRDecimals(row.share)}{" "}
+                    <span className="text-rose-600 dark:text-rose-400">
+                      - {formatCurrencyLKRDecimals(row.debt)}
+                    </span>
+                  </span>
+                  <span
+                    className={`font-semibold shrink-0 ${
+                      row.remaining < 0
+                        ? "text-rose-600 dark:text-rose-400"
+                        : "text-foreground"
+                    }`}
+                  >
+                    = {formatCurrencyLKRDecimals(row.remaining)}
+                  </span>
+                </div>
+                {row.capital > 0 && (
+                  <p className="text-[10px] text-teal-600 dark:text-teal-400 mt-1 tabular-nums">
+                    Capital: {formatCurrencyLKRDecimals(row.capital)}
+                  </p>
+                )}
+              </div>
+            ))
+          ) : (
+            <div className="bg-black/[0.03] dark:bg-white/[0.04] border border-dashed border-border rounded-2xl px-3.5 py-4 text-center">
+              <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+                Add a <span className="font-semibold text-foreground">Partner Account</span> in
+                Accounts to track profit share (+ Capital / - Debt).
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+      )}
       </div>
 
       {/* =========================================================================

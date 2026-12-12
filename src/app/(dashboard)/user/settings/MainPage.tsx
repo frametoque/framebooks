@@ -9,7 +9,8 @@ const RolesConfigurator = dynamic(() => import("../components/RolesConfigurator"
 import { useState, useEffect, useRef } from "react";
 import { startRegistration } from "@simplewebauthn/browser";
 import { useSession, signOut } from 'next-auth/react';
-import { IdCard, Globe, Save, Building, Copy, Terminal, Store, Sliders, Upload, FileText, CheckCircle2, AlertCircle, X, ExternalLink, ArrowUp, ArrowDown, Palette, ChevronDown, Clock, ShieldOff, ShieldCheck, Sparkles, Info, Loader2, CreditCard, Plus, Repeat, Wallet, AlertTriangle, Tag, RefreshCw, ArrowRight, Bell, QrCode, Plug } from "lucide-react";
+import { IdCard, Globe, Save, Building, Briefcase, Copy, Terminal, Store, Sliders, Upload, FileText, CheckCircle2, AlertCircle, X, ExternalLink, ArrowUp, ArrowDown, Palette, ChevronDown, Clock, ShieldOff, ShieldCheck, Sparkles, Info, Loader2, CreditCard, Plus, Repeat, Wallet, AlertTriangle, Tag, RefreshCw, ArrowRight, Bell, QrCode, Plug } from "lucide-react";
+import { BUSINESS_TYPES } from "@/lib/constants/businessTypes";
 import { MdPerson, MdMailOutline, MdKeyboardArrowRight, MdKeyboardArrowLeft, MdLocationOn, MdPhone, MdUpload, MdDownload, MdCheck, MdShowChart, MdCreditCard, MdGroup, MdBusiness, MdHistory, MdLogout, MdWarning, MdSecurity, MdDelete, MdLock, MdPointOfSale } from "react-icons/md";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
@@ -1452,20 +1453,32 @@ export default function SettingsPage({ initialPlans, initialSection }: SettingsP
                           </div>
                         </div>
 
-                        {/* Industry */}
+                        {/* Business Type */}
                         <div className="space-y-1.5">
-                          <label className="text-xs font-semibold text-foreground">Industry / Sector</label>
+                          <label className="text-xs font-semibold text-foreground">Business Type</label>
                           <div className="relative">
-                            <Globe className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-                            <input
-                              type="text"
+                            <Briefcase className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+                            <select
                               name="industry"
-                              placeholder="e.g. Retail, Tech, Manufacturing"
                               value={tenantFormData.industry}
                               onChange={handleTenantChange}
                               disabled={currentUserRole === 'Viewer'}
-                              className="w-full pl-10 pr-4 py-2.5 bg-card/60 hover:bg-card border border-border focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 rounded-xl text-foreground text-sm transition-all outline-none disabled:opacity-50"
-                            />
+                              className="w-full pl-10 pr-10 py-2.5 bg-card/60 hover:bg-card border border-border focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 rounded-xl text-foreground text-sm transition-all outline-none disabled:opacity-50 appearance-none cursor-pointer"
+                            >
+                              <option value="">Select business type</option>
+                              {tenantFormData.industry &&
+                                !(BUSINESS_TYPES as readonly string[]).includes(tenantFormData.industry) && (
+                                  <option value={tenantFormData.industry}>
+                                    {tenantFormData.industry}
+                                  </option>
+                                )}
+                              {BUSINESS_TYPES.map((type) => (
+                                <option key={type} value={type}>
+                                  {type}
+                                </option>
+                              ))}
+                            </select>
+                            <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
                           </div>
                         </div>
 

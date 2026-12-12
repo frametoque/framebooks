@@ -3946,7 +3946,7 @@ export function PosTerminalClient({
 
               <div className="p-2.5 bg-black/5 dark:bg-white/5 rounded-xl flex items-center justify-between">
                 <span className="text-gray-400">Print Receipt (On Sale Completed)</span>
-                <kbd className="px-2 py-0.5 rounded bg-brand-500 text-brand-950 font-bold">Enter / P</kbd>
+                <kbd className="px-2 py-0.5 rounded bg-brand-500 text-brand-950 font-bold">Enter or Shift+P</kbd>
               </div>
 
               <div className="p-2.5 bg-black/5 dark:bg-white/5 rounded-xl flex items-center justify-between">

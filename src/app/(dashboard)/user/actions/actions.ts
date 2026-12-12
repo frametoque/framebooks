@@ -2609,7 +2609,7 @@ async function _getReports(startDate?: string, endDate?: string) {
   const end = endDate || '2099-12-31';
   const tenantId = await getTenantId();
 
-  const [incomeStats, expenseStats, rawIncome, expensesBreakdown, journalEntriesRaw, taxRes, unpaidRes] = await Promise.all([
+  const [incomeStats, expenseStats, rawIncome, expensesBreakdown, journalEntriesRaw, taxRes, unpaidRes, tenantRes] = await Promise.all([
     sql`SELECT SUM(amount) as total FROM incomes WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp`,
     sql`SELECT SUM(amount) as total FROM expenses WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp`,
     sql`
@@ -2634,7 +2634,8 @@ async function _getReports(startDate?: string, endDate?: string) {
       ORDER BY date DESC, created_at DESC
     `,
     sql`SELECT SUM(subtotal * (tax_rate / 100)) as tax_collected FROM invoices WHERE tenant_id = ${tenantId} AND date >= ${start}::timestamp AND date <= (${end} || ' 23:59:59.999')::timestamp`,
-    sql`SELECT SUM(total_due) as unpaid_invoices FROM invoices WHERE tenant_id = ${tenantId} AND payment_status != 'paid'`
+    sql`SELECT SUM(total_due) as unpaid_invoices FROM invoices WHERE tenant_id = ${tenantId} AND payment_status != 'paid'`,
+    sql`SELECT industry FROM tenants WHERE id = ${tenantId} LIMIT 1`
   ]);
 
   const { getAccounts } = await import('./accounts');
@@ -2687,6 +2688,7 @@ async function _getReports(startDate?: string, endDate?: string) {
     totalExpenses,
     netProfit,
     profitMargin,
+    businessType: tenantRes[0]?.industry || null,
     incomeByService,
     expensesBreakdown: expensesBreakdown.map(r => ({ name: r.name || 'Other', value: parseFloat(r.value) })),
     journalEntries,

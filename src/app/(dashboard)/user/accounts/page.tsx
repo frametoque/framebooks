@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Loader } from "@/components/ui/Loader";
-import { Edit2, Star, Undo2, Copy, Check } from "lucide-react";
+import { Edit2, Star, Undo2, Copy, Check, Users } from "lucide-react";
 import { MdDelete, MdCallMade, MdCallReceived, MdAccountBalanceWallet, MdAccountBalance, MdHandshake } from "react-icons/md";
 import { getAccounts, createAccount, updateAccount, deleteAccount, transferCash, setDefaultAccount, getTransfers, updateTransfer, deleteTransfer } from "../actions/accounts";
 import { getLimitStatus } from "../actions/actions";
@@ -32,7 +32,7 @@ export default function AccountsPage() {
   const [showTransfer, setShowTransfer] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editingTransferId, setEditingTransferId] = useState<number | null>(null);
-  const [activeFilter, setActiveFilter] = useState<"all" | "bank" | "cash" | "debt">("all");
+  const [activeFilter, setActiveFilter] = useState<"all" | "bank" | "cash" | "debt" | "partner">("all");
   
   const [formData, setFormData] = useState({ name: "", ownerName: "", type: "Cash Account", bankName: "", accountNumber: "", branch: "", initialBalance: 0 });
   const [transferData, setTransferData] = useState({ date: new Date().toISOString().split("T")[0], sourceAccountId: 0, destinationAccountId: 0, amount: 0, description: "" });
@@ -172,9 +172,14 @@ export default function AccountsPage() {
     return t === "bank" || t === "bank account";
   };
 
+  const isPartner = (type?: string) => {
+    const t = String(type || "").trim().toLowerCase();
+    return t.includes("partner");
+  };
+
   const isDebt = (type?: string) => {
     const t = String(type || "").trim().toLowerCase();
-    return t.includes("debt") || t.includes("loan");
+    return !isPartner(t) && (t.includes("debt") || t.includes("loan"));
   };
 
   const isDebtTaken = (type?: string) => {
@@ -188,7 +193,7 @@ export default function AccountsPage() {
 
   const isCash = (type?: string) => {
     const t = String(type || "").trim().toLowerCase();
-    return !isBank(t) && !isDebt(t);
+    return !isBank(t) && !isDebt(t) && !isPartner(t);
   };
 
   const handleEdit = (acc: any) => {
@@ -196,13 +201,15 @@ export default function AccountsPage() {
     setFormData({
       name: acc.name,
       ownerName: acc.ownerName || "",
-      type: isDebtTaken(acc.type)
-        ? "Debt Taken"
-        : isDebt(acc.type)
-          ? "Debt Given"
-          : isBank(acc.type)
-            ? "Bank Account"
-            : "Cash Account",
+      type: isPartner(acc.type)
+        ? "Partner Account"
+        : isDebtTaken(acc.type)
+          ? "Debt Taken"
+          : isDebt(acc.type)
+            ? "Debt Given"
+            : isBank(acc.type)
+              ? "Bank Account"
+              : "Cash Account",
       bankName: acc.bankName || "",
       accountNumber: acc.accountNumber || "",
       branch: acc.branch || "",
@@ -318,6 +325,7 @@ export default function AccountsPage() {
     if (activeFilter === "bank") return isBank(acc.type);
     if (activeFilter === "cash") return isCash(acc.type);
     if (activeFilter === "debt") return isDebt(acc.type);
+    if (activeFilter === "partner") return isPartner(acc.type);
     return true;
   });
 
@@ -434,6 +442,7 @@ export default function AccountsPage() {
             { key: "bank", label: `Bank (${accounts.filter(a => isBank(a.type)).length})` },
             { key: "cash", label: `Cash (${accounts.filter(a => isCash(a.type)).length})` },
             { key: "debt", label: `Debts (${accounts.filter(a => isDebt(a.type)).length})`, isDebt: true },
+            { key: "partner", label: `Partners (${accounts.filter(a => isPartner(a.type)).length})` },
           ].map((tab) => {
             const active = activeFilter === tab.key;
             return (
@@ -462,6 +471,8 @@ export default function AccountsPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
         {filteredAccounts.map(acc => {
+          const partner = isPartner(acc.type);
+          const partnerIsDebt = partner && Number(acc.currentBalance || 0) < 0;
           const debt = isDebt(acc.type);
           const debtTaken = isDebtTaken(acc.type);
           const bank = isBank(acc.type);
@@ -470,15 +481,19 @@ export default function AccountsPage() {
               <div className="flex justify-between items-start mb-6">
                 <div className="flex gap-4">
                   <div className={`p-3 rounded-2xl ${
-                    debtTaken
-                      ? 'bg-purple-100/70 text-purple-700 dark:bg-purple-500/10 dark:text-purple-400'
-                      : debt
-                        ? 'bg-amber-100/70 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400'
-                        : bank 
-                          ? 'bg-emerald-100/70 text-emerald-700 dark:bg-green-500/10 dark:text-green-400' 
-                          : 'bg-blue-100/70 text-blue-700 dark:bg-blue-500/10 dark:text-blue-400'
+                    partner
+                      ? partnerIsDebt
+                        ? 'bg-rose-100/70 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400'
+                        : 'bg-teal-100/70 text-teal-700 dark:bg-teal-500/10 dark:text-teal-400'
+                      : debtTaken
+                        ? 'bg-purple-100/70 text-purple-700 dark:bg-purple-500/10 dark:text-purple-400'
+                        : debt
+                          ? 'bg-amber-100/70 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400'
+                          : bank 
+                            ? 'bg-emerald-100/70 text-emerald-700 dark:bg-green-500/10 dark:text-green-400' 
+                            : 'bg-blue-100/70 text-blue-700 dark:bg-blue-500/10 dark:text-blue-400'
                   }`}>
-                    {debt ? <MdHandshake className="w-5 h-5"/> : bank ? <MdAccountBalance className="w-5 h-5"/> : <MdAccountBalanceWallet className="w-5 h-5"/>}
+                    {partner ? <Users className="w-5 h-5"/> : debt ? <MdHandshake className="w-5 h-5"/> : bank ? <MdAccountBalance className="w-5 h-5"/> : <MdAccountBalanceWallet className="w-5 h-5"/>}
                   </div>
                   <div>
                     <h3 className="font-semibold text-lg text-foreground">
@@ -486,8 +501,25 @@ export default function AccountsPage() {
                     </h3>
                     <div className="flex items-center gap-2 mt-0.5">
                       <p className="text-xs text-gray-500 dark:text-gray-400 capitalize">
-                        {debtTaken ? 'Debt Taken (Payable)' : debt ? 'Debt Given (Receivable)' : bank ? 'Bank Account' : 'Cash Account'}
+                        {partner
+                          ? Number(acc.currentBalance || 0) < 0
+                            ? 'Partner Account • Debt'
+                            : Number(acc.currentBalance || 0) > 0
+                              ? 'Partner Account • Capital'
+                              : 'Partner Account'
+                          : debtTaken
+                            ? 'Debt Taken (Payable)'
+                            : debt
+                              ? 'Debt Given (Receivable)'
+                              : bank
+                                ? 'Bank Account'
+                                : 'Cash Account'}
                       </p>
+                      {partner && acc.ownerName && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-black/5 dark:bg-white/10 text-gray-600 dark:text-gray-300 font-medium">
+                          {acc.ownerName}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -704,16 +736,20 @@ export default function AccountsPage() {
           <div className="bg-card border border-border rounded-3xl p-6 w-full max-w-3xl lg:max-w-4xl max-h-[92vh] shadow-2xl overflow-hidden flex flex-col">
             <h2 className="text-xl font-semibold mb-6 text-foreground shrink-0">
               {editingId
-                ? isDebtTaken(formData.type)
-                  ? "Edit Debt Taken Account"
-                  : isDebt(formData.type)
-                    ? "Edit Debt Given Account"
-                    : "Edit Account"
-                : isDebtTaken(formData.type)
-                  ? "Create Debt Taken Account"
-                  : isDebt(formData.type)
-                    ? "Create Debt Given Account"
-                    : "Create Account"}
+                ? isPartner(formData.type)
+                  ? "Edit Partner Account"
+                  : isDebtTaken(formData.type)
+                    ? "Edit Debt Taken Account"
+                    : isDebt(formData.type)
+                      ? "Edit Debt Given Account"
+                      : "Edit Account"
+                : isPartner(formData.type)
+                  ? "Create Partner Account"
+                  : isDebtTaken(formData.type)
+                    ? "Create Debt Taken Account"
+                    : isDebt(formData.type)
+                      ? "Create Debt Given Account"
+                      : "Create Account"}
             </h2>
             <div className="overflow-y-auto flex-1">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -750,15 +786,20 @@ export default function AccountsPage() {
                       <option value="Debt Taken" className="bg-card text-foreground">
                         Debt Taken (Borrowed from others / Payable){!isProPlus ? ' (Pro Plus only)' : ''}
                       </option>
+                      <option value="Partner Account" className="bg-card text-foreground">
+                        Partner Account (+ Capital / - Debt)
+                      </option>
                     </select>
                   </div>
                   <div>
                     <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">
-                      {isDebtTaken(formData.type)
-                        ? "Initial Outstanding Debt Owed (LKR)"
-                        : isDebt(formData.type)
-                          ? "Initial Outstanding Debt Receivable (LKR)"
-                          : "Initial Balance (LKR)"}
+                      {isPartner(formData.type)
+                        ? "Initial Balance (LKR): + Capital / - Debt"
+                        : isDebtTaken(formData.type)
+                          ? "Initial Outstanding Debt Owed (LKR)"
+                          : isDebt(formData.type)
+                            ? "Initial Outstanding Debt Receivable (LKR)"
+                            : "Initial Balance (LKR)"}
                     </label>
                     <input
                       type="number"
@@ -771,7 +812,32 @@ export default function AccountsPage() {
 
                 {/* Right Column */}
                 <div className="space-y-4">
-                  {isDebt(formData.type) ? (
+                  {isPartner(formData.type) ? (
+                    <>
+                      <div>
+                        <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Partner Name</label>
+                        <input
+                          type="text"
+                          value={formData.ownerName}
+                          onChange={e => setFormData({...formData, ownerName: e.target.value})}
+                          placeholder="e.g. Nelitha"
+                          className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-foreground outline-none focus:border-brand-500 shadow-2xs"
+                        />
+                        <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
+                          Positive balance counts as Capital, negative balance counts as Debt in Profit Share.
+                        </p>
+                      </div>
+                      <div>
+                        <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Notes / Terms (Optional)</label>
+                        <textarea
+                          rows={3}
+                          value={formData.branch}
+                          onChange={e => setFormData({...formData, branch: e.target.value})}
+                          className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-foreground outline-none focus:border-brand-500 shadow-2xs resize-none"
+                        />
+                      </div>
+                    </>
+                  ) : isDebt(formData.type) ? (
                     <div>
                       <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Terms / Notes (Optional)</label>
                       <textarea
@@ -853,7 +919,7 @@ export default function AccountsPage() {
                       <option value={0} className="bg-card text-foreground">Select Source Account</option>
                       {accounts.map(a => (
                         <option key={a.id} value={a.id} className="bg-card text-foreground">
-                          {a.name} [{isDebtTaken(a.type) ? 'Debt Taken' : isDebt(a.type) ? 'Debt Given' : isBank(a.type) ? 'Bank' : 'Cash'}] ({formatLKR(a.currentBalance)})
+                          {a.name} [{isPartner(a.type) ? 'Partner Account' : isDebtTaken(a.type) ? 'Debt Taken' : isDebt(a.type) ? 'Debt Given' : isBank(a.type) ? 'Bank' : 'Cash'}] ({formatLKR(a.currentBalance)})
                         </option>
                       ))}
                     </select>
@@ -864,7 +930,7 @@ export default function AccountsPage() {
                       <option value={0} className="bg-card text-foreground">Select Destination Account</option>
                       {accounts.map(a => (
                         <option key={a.id} value={a.id} className="bg-card text-foreground">
-                          {a.name} [{isDebtTaken(a.type) ? 'Debt Taken' : isDebt(a.type) ? 'Debt Given' : isBank(a.type) ? 'Bank' : 'Cash'}] ({formatLKR(a.currentBalance)})
+                          {a.name} [{isPartner(a.type) ? 'Partner Account' : isDebtTaken(a.type) ? 'Debt Taken' : isDebt(a.type) ? 'Debt Given' : isBank(a.type) ? 'Bank' : 'Cash'}] ({formatLKR(a.currentBalance)})
                         </option>
                       ))}
                     </select>

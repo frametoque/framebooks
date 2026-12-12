@@ -185,12 +185,12 @@ export function ReceiptModal({
     }, 350);
   }, [items, orderNumber, themeFont, primaryColor, tenantLogoUrl, tenantName, receiptHeader, order, barcodeSvg, receiptFooter, onClose, onNewSale]);
 
-  // Keyboard navigation inside Receipt Modal (Enter/P to print, Esc to close/next)
+  // Keyboard navigation inside Receipt Modal (Enter or Shift+P to print, Esc to close/next)
   useEffect(() => {
     if (!isOpen) return;
 
     const handleReceiptKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Enter" || e.key.toLowerCase() === "p") {
+      if (e.key === "Enter" || (e.shiftKey && e.key.toLowerCase() === "p")) {
         e.preventDefault();
         e.stopPropagation();
         handlePrint();

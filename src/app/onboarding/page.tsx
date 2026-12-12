@@ -24,7 +24,9 @@ import {
   ExternalLink,
   ShieldCheck,
   Sparkles,
-  ChevronDown
+  ChevronDown,
+  Briefcase,
+  LogOut
 } from "lucide-react";
 import { MdArrowForward, MdKeyboardArrowLeft, MdCheck, MdPointOfSale } from "react-icons/md";
 import {
@@ -39,8 +41,84 @@ import {
 } from "./actions";
 import { plans as staticPlans } from "@/data/landing/content";
 import { motion, AnimatePresence } from "framer-motion";
-import { useSession } from 'next-auth/react';
+import { signOut, useSession } from 'next-auth/react';
+import ClientAvatar from "@/components/ClientAvatar";
 import { invalidateClientTenantInfo } from "@/lib/tenant/clientTenantInfo";
+import { BUSINESS_TYPES } from "@/lib/constants/businessTypes";
+
+function OnboardingAccountBar({
+  user,
+  compact = false,
+}: {
+  user?: { name?: string | null; email?: string | null; image?: string | null };
+  compact?: boolean;
+}) {
+  if (!user) return null;
+
+  const displayName = user.name || user.email?.split("@")[0] || "Account";
+
+  const handleLogout = () => {
+    signOut({ callbackUrl: "/login" });
+  };
+
+  if (compact) {
+    return (
+      <div className="flex items-center gap-2.5 pl-2.5 pr-1.5 py-1 rounded-full bg-white border border-[#E5E7EB] shadow-2xs max-w-[300px]">
+        <ClientAvatar
+          imageUrl={user.image}
+          name={displayName}
+          email={user.email}
+          className="w-7 h-7 rounded-full object-cover shrink-0 border border-[#E5E7EB] aspect-square"
+          fallbackClassName="w-7 h-7 rounded-full bg-[#E6FDF0] border border-[#00E35B]/20 flex items-center justify-center text-[#007A31] font-bold text-xs shrink-0 aspect-square"
+        />
+        <div className="min-w-0 flex-1 leading-tight">
+          <p className="text-xs font-semibold text-[#082830] truncate">{displayName}</p>
+          {user.email && (
+            <p className="text-[10px] text-gray-500 truncate">{user.email}</p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={handleLogout}
+          title="Log out"
+          aria-label="Log out"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold text-gray-600 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0 cursor-pointer"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          <span className="hidden lg:inline">Log out</span>
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white border border-[#E5E7EB] shadow-xs">
+      <div className="flex items-center gap-3 min-w-0 flex-1">
+        <ClientAvatar
+          imageUrl={user.image}
+          name={displayName}
+          email={user.email}
+          className="w-9 h-9 rounded-full object-cover shrink-0 border border-[#E5E7EB] aspect-square"
+          fallbackClassName="w-9 h-9 rounded-full bg-[#E6FDF0] border border-[#00E35B]/20 flex items-center justify-center text-[#007A31] font-bold text-sm shrink-0 aspect-square"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-[#082830] truncate">{displayName}</p>
+          {user.email && (
+            <p className="text-xs text-gray-500 truncate">{user.email}</p>
+          )}
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={handleLogout}
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-gray-600 hover:text-red-600 hover:bg-red-50 border border-transparent hover:border-red-100 transition-colors shrink-0 cursor-pointer"
+      >
+        <LogOut className="w-3.5 h-3.5" />
+        <span>Log out</span>
+      </button>
+    </div>
+  );
+}
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -48,6 +126,7 @@ export default function OnboardingPage() {
   const user = session?.user;
   const [step, setStep] = useState(1);
   const [businessName, setBusinessName] = useState("");
+  const [businessType, setBusinessType] = useState("");
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [selectedPlan, setSelectedPlan] = useState("Pro");
@@ -202,7 +281,7 @@ export default function OnboardingPage() {
   };
 
   const handleNext = () => {
-    if (step === 1 && !businessName.trim()) return;
+    if (step === 1 && (!businessName.trim() || !businessType)) return;
     setStep((s) => s + 1);
   };
 
@@ -262,6 +341,9 @@ export default function OnboardingPage() {
 
     const formData = new FormData();
     formData.append("businessName", businessName);
+    if (businessType) {
+      formData.append("businessType", businessType);
+    }
     if (logoFile) {
       formData.append("logo", logoFile);
     }
@@ -673,6 +755,11 @@ export default function OnboardingPage() {
             <div className="h-1.5 rounded-full w-8 bg-[#00E35B] transition-all" />
             <div className="h-1.5 rounded-full w-8 bg-[#00E35B] transition-all" />
           </div>
+
+          {/* Current Account & Logout */}
+          <div className="mt-4 max-w-md mx-auto">
+            <OnboardingAccountBar user={user} />
+          </div>
         </div>
       </div>
     );
@@ -692,28 +779,38 @@ export default function OnboardingPage() {
       <div className="min-h-screen bg-[#F9FAFB] text-[#082830] flex flex-col">
 
         {/* ── STICKY HEADER ── */}
-        <div className="sticky top-0 z-20 bg-[#F9FAFB]/95 backdrop-blur-sm border-b border-[#E5E7EB]/60 px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between">
+        <div className="sticky top-0 z-20 bg-[#F9FAFB]/95 backdrop-blur-sm border-b border-[#E5E7EB]/60 px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-3">
           <Image
             src="/logos/ft/name-logo.png"
             alt="FrameBooks"
             width={130}
             height={28}
-            className="h-7 w-auto"
+            className="h-7 w-auto shrink-0"
           />
-          <button
-            type="button"
-            onClick={handlePrev}
-            disabled={submitting}
-            className="text-gray-600 hover:text-[#082830] transition-colors flex items-center gap-1.5 text-sm font-semibold cursor-pointer px-3 py-1.5 rounded-xl hover:bg-gray-200/60"
-          >
-            <MdKeyboardArrowLeft className="w-5 h-5" />
-            <span>Back to Logo</span>
-          </button>
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="hidden sm:block min-w-0">
+              <OnboardingAccountBar user={user} compact />
+            </div>
+            <button
+              type="button"
+              onClick={handlePrev}
+              disabled={submitting}
+              className="text-gray-600 hover:text-[#082830] transition-colors flex items-center gap-1.5 text-sm font-semibold cursor-pointer px-3 py-1.5 rounded-xl hover:bg-gray-200/60 shrink-0"
+            >
+              <MdKeyboardArrowLeft className="w-5 h-5" />
+              <span>Back to Logo</span>
+            </button>
+          </div>
         </div>
 
         {/* ── CONTENT (mobile: scrollable · desktop: fixed height flex column) ── */}
         <div className="flex-1 overflow-y-auto md:overflow-hidden pb-36 md:pb-0 px-4 sm:px-6 lg:px-8 pt-5 md:flex md:flex-col md:min-h-0">
           <div className="max-w-6xl w-full mx-auto md:flex md:flex-col md:flex-1 md:min-h-0">
+
+            {/* Mobile Account Card */}
+            <div className="sm:hidden mb-4">
+              <OnboardingAccountBar user={user} />
+            </div>
 
             {/* Step badge + heading */}
             <div className="text-center max-w-2xl mx-auto mb-5 md:mb-3 md:shrink-0">
@@ -1355,10 +1452,34 @@ export default function OnboardingPage() {
                       <Building2 className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-600" />
                     </div>
 
+                    <div className="relative">
+                      <select
+                        required
+                        value={businessType}
+                        onChange={(e) => setBusinessType(e.target.value)}
+                        className={
+                          inputCls +
+                          " pl-11 pr-10 appearance-none cursor-pointer " +
+                          (!businessType ? "text-gray-400" : "text-[#082830]")
+                        }
+                      >
+                        <option value="" disabled>
+                          Select business type
+                        </option>
+                        {BUSINESS_TYPES.map((type) => (
+                          <option key={type} value={type} className="text-[#082830]">
+                            {type}
+                          </option>
+                        ))}
+                      </select>
+                      <Briefcase className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-600 pointer-events-none" />
+                      <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-600 pointer-events-none" />
+                    </div>
+
                     <button
                       type="button"
                       onClick={handleNext}
-                      disabled={!businessName.trim()}
+                      disabled={!businessName.trim() || !businessType}
                       className="w-full mt-2 rounded-2xl bg-[#00E35B] hover:bg-[#00C750]
                                  disabled:opacity-50 disabled:cursor-not-allowed
                                  text-[#041418] font-bold py-3.5 text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
@@ -1448,6 +1569,11 @@ export default function OnboardingPage() {
             <div className={`h-1.5 rounded-full transition-all duration-300 ${step >= 2 ? "w-8 bg-[#00E35B]" : "w-4 bg-[#F9FAFB] border border-[#E5E7EB]"}`} />
             <div className={`h-1.5 rounded-full transition-all duration-300 ${step >= 3 ? "w-8 bg-[#00E35B]" : "w-4 bg-[#F9FAFB] border border-[#E5E7EB]"}`} />
             <div className={`h-1.5 rounded-full transition-all duration-300 ${step >= 4 ? "w-8 bg-[#00E35B]" : "w-4 bg-[#F9FAFB] border border-[#E5E7EB]"}`} />
+          </div>
+
+          {/* Current Account & Logout */}
+          <div className="mt-6 pt-6 border-t border-[#E5E7EB]/80">
+            <OnboardingAccountBar user={user} />
           </div>
 
         </div>

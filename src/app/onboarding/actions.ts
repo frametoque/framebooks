@@ -86,6 +86,7 @@ export async function completeOnboarding(formData: FormData) {
     if (!businessName) {
       return { success: false, error: "Business name is required." };
     }
+    const businessType = (formData.get("businessType") as string)?.trim() || null;
 
     let logoUrl = null;
     const logoFile = formData.get("logo") as File;
@@ -141,8 +142,8 @@ export async function completeOnboarding(formData: FormData) {
 
     // Create a new tenant with payment_status
     const newTenant = await sql`
-      INSERT INTO tenants (name, owner_email, plan, currency, logo_url, payment_status) 
-      VALUES (${businessName}, ${email}, ${planName}, 'LKR', ${logoUrl}, ${paymentStatus})
+      INSERT INTO tenants (name, owner_email, plan, currency, logo_url, payment_status, industry) 
+      VALUES (${businessName}, ${email}, ${planName}, 'LKR', ${logoUrl}, ${paymentStatus}, ${businessType})
       RETURNING id
     `;
     const tenantId = newTenant[0].id;

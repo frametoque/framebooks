@@ -123,11 +123,13 @@ export async function getAccounts(startDate?: string, endDate?: string) {
 
   for (const acc of accounts) {
     const id = acc.id;
-    const isDebt = String(acc.type || '').toLowerCase().includes('debt') || String(acc.type || '').toLowerCase().includes('loan');
+    const t = String(acc.type || '').toLowerCase();
+    const isPartnerAcc = t.includes('partner');
+    const isDebt = !isPartnerAcc && (t.includes('debt') || t.includes('loan'));
     const isDebtTaken = isDebt && (
-      String(acc.type || '').toLowerCase().includes('taken') ||
-      String(acc.type || '').toLowerCase().includes('borrow') ||
-      String(acc.type || '').toLowerCase().includes('payable')
+      t.includes('taken') ||
+      t.includes('borrow') ||
+      t.includes('payable')
     );
 
     if (isDebtTaken) {
@@ -155,7 +157,8 @@ export async function createAccount(data: { name: string; ownerName?: string; ty
   const { error: rbacError } = await requirePermission('accounts', 'update');
   if (rbacError) throw new Error(rbacError);
 
-  const isDebtType = String(data.type || '').toLowerCase().includes('debt') || String(data.type || '').toLowerCase().includes('loan');
+  const typeLower = String(data.type || '').toLowerCase();
+  const isDebtType = !typeLower.includes('partner') && (typeLower.includes('debt') || typeLower.includes('loan'));
   if (isDebtType) {
     const { getTenantPlan } = await import("./plan");
     const plan = await getTenantPlan();
@@ -206,7 +209,8 @@ export async function updateAccount(id: number, data: { name: string; ownerName?
   const { error: rbacError } = await requirePermission('accounts', 'update');
   if (rbacError) throw new Error(rbacError);
 
-  const isDebtType = String(data.type || '').toLowerCase().includes('debt') || String(data.type || '').toLowerCase().includes('loan');
+  const typeLower = String(data.type || '').toLowerCase();
+  const isDebtType = !typeLower.includes('partner') && (typeLower.includes('debt') || typeLower.includes('loan'));
   if (isDebtType) {
     const { getTenantPlan } = await import("./plan");
     const plan = await getTenantPlan();

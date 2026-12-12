@@ -6,7 +6,7 @@ import { Loader } from "@/components/ui/Loader";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Percent, Link as LinkIcon, Calculator, Building2, User, Info } from "lucide-react";
 import { formatCurrencyLKR } from "@/components/Formatters";
-import { MdTrendingUp, MdTrendingDown, MdAttachMoney, MdDownload, MdInsertDriveFile, MdCalendarToday, MdGroup, MdMenuBook, MdSearch, MdCallMade, MdCallReceived, MdShowChart, MdCreditCard } from "react-icons/md";
+import { MdTrendingUp, MdTrendingDown, MdAttachMoney, MdDownload, MdInsertDriveFile, MdCalendarToday, MdGroup, MdMenuBook, MdSearch, MdCallMade, MdCallReceived, MdShowChart } from "react-icons/md";
 import { getReports, getClients } from "../actions/actions";
 import AnimatedNumber from "../components/AnimatedNumber";
 import AutoFitStatNumber from "../components/AutoFitStatNumber";
@@ -518,11 +518,17 @@ export default function ReportsClient({ initialTab = "overview" }: { initialTab?
   const netProfit = totalIncome - totalExpenses;
   const profitMargin =
     totalIncome > 0 ? ((netProfit / totalIncome) * 100).toFixed(1) : "0.0";
-  const spendingRatio =
-    totalIncome > 0 ? ((totalExpenses / totalIncome) * 100).toFixed(1) : "0.0";
-
-  const incomeTxCount = (data?.journalEntries || []).filter((e: any) => e.type === "income").length;
-  const averageSale = incomeTxCount > 0 ? totalIncome / incomeTxCount : 0;
+  const activeMonths = new Set<string>();
+  for (const e of data?.journalEntries || []) {
+    const d = new Date(e.date);
+    if (isNaN(d.getTime())) continue;
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    activeMonths.add(`${year}-${month}`);
+  }
+  const monthCount = activeMonths.size;
+  const avgMonthlyIncome = monthCount > 0 ? totalIncome / monthCount : 0;
+  const avgMonthlyExpense = monthCount > 0 ? totalExpenses / monthCount : 0;
 
   // Top 5 clients by revenue for the chart
   const topClientsChart = [...clients]
@@ -561,18 +567,18 @@ export default function ReportsClient({ initialTab = "overview" }: { initialTab?
       bg: "bg-blue-100/70 dark:bg-blue-400/10",
     },
     {
-      label: "Spending Ratio",
-      value: `${spendingRatio}%`,
-      icon: MdTrendingDown,
-      color: "text-rose-700 dark:text-rose-400",
-      bg: "bg-rose-100/70 dark:bg-rose-400/10",
+      label: "Avg Monthly Income",
+      value: formatLKR(avgMonthlyIncome),
+      icon: MdTrendingUp,
+      color: "text-emerald-700 dark:text-green-400",
+      bg: "bg-emerald-100/70 dark:bg-green-400/10",
     },
     {
-      label: "Average Sale",
-      value: formatLKR(averageSale),
-      icon: MdCreditCard,
-      color: "text-cyan-700 dark:text-cyan-400",
-      bg: "bg-cyan-100/70 dark:bg-cyan-400/10",
+      label: "Avg Monthly Expense",
+      value: formatLKR(avgMonthlyExpense),
+      icon: MdTrendingDown,
+      color: "text-red-700 dark:text-red-400",
+      bg: "bg-red-100/70 dark:bg-red-400/10",
     },
   ];
 
