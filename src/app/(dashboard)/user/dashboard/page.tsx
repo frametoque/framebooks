@@ -33,10 +33,12 @@ import { getClientTenantInfo } from "@/lib/tenant/clientTenantInfo";
 import { useAccentTheme } from "@/lib/theme/useAccentTheme";
 
 const formatLKR = (amount: number) => {
+  const rounded = Math.round((amount || 0) * 100) / 100;
+  const hasDecimals = Math.abs(rounded) % 1 !== 0;
   const num = new Intl.NumberFormat('en-LK', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(Math.round(amount || 0));
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(rounded);
   return `${num} LKR`;
 };
 

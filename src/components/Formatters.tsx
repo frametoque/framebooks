@@ -4,11 +4,13 @@ import { ShieldCheck } from 'lucide-react';
 export function formatLKR(amount: number | null | undefined, compact: boolean = false): string {
   if (amount === null || amount === undefined || isNaN(amount)) return "0 LKR";
   const isLarge = compact && Math.abs(amount) >= 10000;
+  const rounded = Math.round(amount * 100) / 100;
+  const hasDecimals = !isLarge && Math.abs(rounded) % 1 !== 0;
   const num = new Intl.NumberFormat(isLarge ? 'en-US' : 'en-LK', {
     notation: isLarge ? 'compact' : 'standard',
-    minimumFractionDigits: 0,
+    minimumFractionDigits: hasDecimals ? 2 : 0,
     maximumFractionDigits: 2,
-  }).format(amount);
+  }).format(isLarge ? amount : rounded);
   return `${num} LKR`;
 }
 

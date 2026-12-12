@@ -72,12 +72,14 @@ export function BarcodeLabelPrinter({ product, isOpen, onClose, businessName }: 
   });
 
   const formatLKR = (amount: number) => {
+    const rounded = Math.round((amount || 0) * 100) / 100;
+    const hasDecimals = Math.abs(rounded) % 1 !== 0;
     return new Intl.NumberFormat("en-LK", {
       style: "currency",
       currency: "LKR",
-      minimumFractionDigits: 0,
+      minimumFractionDigits: hasDecimals ? 2 : 0,
       maximumFractionDigits: 2,
-    }).format(amount || 0);
+    }).format(rounded);
   };
 
   const decodeHtmlEntities = (str: string) => {

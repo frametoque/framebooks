@@ -25,10 +25,12 @@ import Image from "next/image";
 import { parseCategories, deduplicateCategories, categoryMatches } from "@/lib/categoryUtils";
 
 const formatLKR = (amount: number) => {
+  const rounded = Math.round((amount || 0) * 100) / 100;
+  const hasDecimals = Math.abs(rounded) % 1 !== 0;
   const num = new Intl.NumberFormat('en-LK', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(amount || 0);
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(rounded);
   return `${num} LKR`;
 };
 

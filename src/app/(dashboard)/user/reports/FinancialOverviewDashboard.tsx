@@ -21,19 +21,23 @@ import { useAccentTheme } from "@/lib/theme/useAccentTheme";
 
 const formatCurrencyLKR = (amount: number | null | undefined): string => {
   if (amount === null || amount === undefined || isNaN(amount)) return "LKR 0";
+  const rounded = Math.round(amount * 100) / 100;
+  const hasDecimals = Math.abs(rounded) % 1 !== 0;
   const num = new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(Math.round(amount));
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(rounded);
   return `LKR ${num}`;
 };
 
 const formatLKR = (amount: number | null | undefined): string => {
   if (amount === null || amount === undefined || isNaN(amount)) return "0 LKR";
+  const rounded = Math.round(amount * 100) / 100;
+  const hasDecimals = Math.abs(rounded) % 1 !== 0;
   const num = new Intl.NumberFormat("en-LK", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(Math.round(amount));
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(rounded);
   return `${num} LKR`;
 };
 
@@ -209,10 +213,10 @@ export default function FinancialOverviewDashboard({
     return Array.from(bucketMap.entries())
       .sort((a, b) => a[1].timestamp - b[1].timestamp)
       .map(([_, val]) => {
-        const inc = Math.round(val.income);
-        const exp = Math.round(val.expenses);
-        const profit = inc - exp;
-        runningSavings += profit;
+        const inc = Math.round(val.income * 100) / 100;
+        const exp = Math.round(val.expenses * 100) / 100;
+        const profit = Math.round((inc - exp) * 100) / 100;
+        runningSavings = Math.round((runningSavings + profit) * 100) / 100;
         return {
           name: val.label,
           income: inc,
@@ -400,9 +404,9 @@ export default function FinancialOverviewDashboard({
         ? Math.max(-0.25, Math.min(0.25, (currIncome - prevIncome) / prevIncome))
         : 0.05;
 
-    const projectedNextIncome = Math.round(baseIncome * (1 + growthRate * 0.5));
-    const projectedNextExpense = Math.round(baseExpense);
-    const projectedNextProfit = projectedNextIncome - projectedNextExpense;
+    const projectedNextIncome = Math.round(baseIncome * (1 + growthRate * 0.5) * 100) / 100;
+    const projectedNextExpense = Math.round(baseExpense * 100) / 100;
+    const projectedNextProfit = Math.round((projectedNextIncome - projectedNextExpense) * 100) / 100;
 
     const incomeMultipliers = [1.0, 1.05, 1.11, 1.08, 1.15, 1.21];
     const expenseMultipliers = [1.0, 1.03, 0.98, 1.05, 1.02, 1.06];
@@ -421,13 +425,13 @@ export default function FinancialOverviewDashboard({
         futDate.toLocaleDateString("en-US", { month: "short" }) +
         " " +
         futDate.getFullYear().toString().slice(2);
-      const inc = Math.round(projectedNextIncome * incomeMultipliers[i]);
-      const exp = Math.round(projectedNextExpense * expenseMultipliers[i]);
+      const inc = Math.round(projectedNextIncome * incomeMultipliers[i] * 100) / 100;
+      const exp = Math.round(projectedNextExpense * expenseMultipliers[i] * 100) / 100;
       chartPoints.push({
         name: label,
         income: inc,
         expenses: exp,
-        expectedProfit: inc - exp,
+        expectedProfit: Math.round((inc - exp) * 100) / 100,
       });
     }
 

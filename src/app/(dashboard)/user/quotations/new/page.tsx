@@ -567,13 +567,13 @@ export default function NewQuotationPage() {
               </div>
               <div className="flex justify-between items-center text-sm">
                 <span className="text-gray-400">Discount</span>
-                <input type="number" name="discount" value={formData.discount || ""} onChange={handleFormChange} min="0"
+                <input type="number" name="discount" value={formData.discount || ""} onChange={handleFormChange} min="0" step="0.01"
                   className="w-24 bg-transparent border border-border rounded-lg px-3 py-1 outline-none focus:border-brand-500 transition-colors text-right text-sm"
                   placeholder="0.00" />
               </div>
               <div className="flex justify-between items-center text-sm">
                 <span className="text-gray-400">Tax Rate (%)</span>
-                <input type="number" name="taxRate" value={formData.taxRate || ""} onChange={handleFormChange} min="0" max="100"
+                <input type="number" name="taxRate" value={formData.taxRate || ""} onChange={handleFormChange} min="0" max="100" step="0.01"
                   className="w-24 bg-transparent border border-border rounded-lg px-3 py-1 outline-none focus:border-brand-500 transition-colors text-right text-sm"
                   placeholder="0" />
               </div>
@@ -596,7 +596,7 @@ export default function NewQuotationPage() {
             <p className="text-sm text-gray-400 mb-4">Specify any upfront payment required before work begins.</p>
             <div className="flex justify-between items-center text-sm">
               <label className="text-gray-400">Advance Amount</label>
-              <input type="number" name="advance" value={formData.advance || ""} onChange={handleFormChange} min="0"
+              <input type="number" name="advance" value={formData.advance || ""} onChange={handleFormChange} min="0" step="0.01"
                 className="w-32 bg-transparent border border-border rounded-lg px-3 py-1.5 outline-none focus:border-brand-500 transition-colors text-right text-sm"
                 placeholder="0.00" />
             </div>

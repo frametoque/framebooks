@@ -7,10 +7,12 @@ import { useAccentTheme } from "@/lib/theme/useAccentTheme";
 
 const formatCurrencyLKR = (amount: number | null | undefined): string => {
   if (amount === null || amount === undefined || isNaN(amount)) return "LKR 0";
+  const rounded = Math.round(amount * 100) / 100;
+  const hasDecimals = Math.abs(rounded) % 1 !== 0;
   const num = new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(Math.round(amount));
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(rounded);
   return `LKR ${num}`;
 };
 

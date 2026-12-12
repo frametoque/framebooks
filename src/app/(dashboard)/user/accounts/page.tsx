@@ -13,10 +13,12 @@ import { useAppLock } from "../components/AppLockProvider";
 import { useRole } from "../context/RoleContext";
 
 const formatLKR = (amount: number) => {
+  const rounded = Math.round((amount || 0) * 100) / 100;
+  const hasDecimals = Math.abs(rounded) % 1 !== 0;
   const num = new Intl.NumberFormat('en-LK', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(amount || 0);
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(rounded);
   return `${num} LKR`;
 };
 
@@ -803,6 +805,7 @@ export default function AccountsPage() {
                     </label>
                     <input
                       type="number"
+                      step="0.01"
                       value={Number.isNaN(Number(formData.initialBalance)) ? formData.initialBalance : formData.initialBalance}
                       onChange={e => setFormData({...formData, initialBalance: e.target.value === "" ? "" : e.target.value as any})}
                       className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-foreground outline-none focus:border-brand-500 shadow-2xs"
@@ -903,7 +906,7 @@ export default function AccountsPage() {
                   </div>
                   <div>
                     <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Amount (LKR)</label>
-                    <input type="number" value={Number.isNaN(Number(transferData.amount)) ? transferData.amount : transferData.amount} onChange={e => setTransferData({...transferData, amount: e.target.value === "" ? "" : e.target.value as any})} className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-foreground outline-none focus:border-brand-500 shadow-2xs" />
+                    <input type="number" step="0.01" value={Number.isNaN(Number(transferData.amount)) ? transferData.amount : transferData.amount} onChange={e => setTransferData({...transferData, amount: e.target.value === "" ? "" : e.target.value as any})} className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-foreground outline-none focus:border-brand-500 shadow-2xs" />
                   </div>
                   <div>
                     <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Description</label>

@@ -28,13 +28,18 @@ export function sanitizeUrl(url: string, fallback = "https://books.frametoque.co
 }
 
 /**
- * Formats a currency amount into LKR with thousands separators.
- * Example: 2500 -> "LKR 2,500", 180000 -> "LKR 180,000"
+ * Formats a currency amount into LKR with thousands separators (preserving cents when present).
+ * Example: 2500 -> "LKR 2,500", 2500.5 -> "LKR 2,500.50"
  */
 export function formatLkr(amount: number | string): string {
   const num = typeof amount === "string" ? parseFloat(amount) : amount;
   if (isNaN(num)) return "LKR 0";
-  return `LKR ${Math.round(num).toLocaleString("en-US")}`;
+  const rounded = Math.round(num * 100) / 100;
+  const hasDecimals = Math.abs(rounded) % 1 !== 0;
+  return `LKR ${new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(rounded)}`;
 }
 
 /**
